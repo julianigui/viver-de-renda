@@ -181,6 +181,34 @@
     montarLinhas(el, (d.data || []).filter((r) => r.grupo === el.dataset.grupo));
   });
 
+  // linhas do quadro 6 com um valor em cada coluna de mês
+  dash.draw('itens5', (el) => {
+    const d = dash.data('caixa_itens5');
+    if (d.status !== 'ok') { estado(el, d); return; }
+    const rows = (d.data || []).filter((r) => r.grupo === el.dataset.grupo);
+    el.replaceChildren();
+    if (!rows.length) { const p = el_('div', '', 'Nada nestes meses.'); p.className = 'mk-sub'; el.appendChild(p); return; }
+    const fv = (v) => (Math.abs(v) < 0.5 ? '' : n1.format(v / 1e3) + ' mil');
+    const celulas = (row, cols, fraco) => cols.forEach((v, k) => { const s = el_('span', (k > 0 || fraco ? 'color:var(--color-fg-muted);' : '') + 'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px', fv(v)); row.appendChild(s); });
+    rows.forEach((r) => {
+      const nome = el_('span', 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:14px', r.descricao); nome.className = 'mk-name'; nome.title = r.descricao;
+      if (r.trans && r.trans.length) {
+        const det = el_('details'); det.className = 'mk-row';
+        const sum = el_('summary'); sum.className = 'cx-grid'; sum.appendChild(nome); celulas(sum, r.cols); det.appendChild(sum);
+        const box = el_('div'); box.className = 'mk-det';
+        r.trans.forEach((t) => {
+          const lf = el_('div', 'padding:3px 0;border-bottom:1px dashed var(--color-border-line);color:var(--color-fg-muted)'); lf.className = 'cx-grid';
+          const a = el_('span', 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding-left:28px', t.descricao); a.title = t.descricao; lf.appendChild(a);
+          celulas(lf, [0, 1, 2, 3, 4].map((k) => (k === t.col ? t.valor : 0)), true);
+          box.appendChild(lf);
+        });
+        det.appendChild(box); el.appendChild(det);
+      } else {
+        const lf = el_('div', 'padding:4px 0;border-bottom:1px dashed var(--color-border-line)'); lf.className = 'cx-grid'; lf.appendChild(nome); celulas(lf, r.cols); el.appendChild(lf);
+      }
+    });
+  });
+
   dash.draw('itensCombinadas', (el) => {
     const d = dash.data('caixa_itens');
     if (d.status !== 'ok') { estado(el, d); return; }

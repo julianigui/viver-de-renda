@@ -120,10 +120,10 @@ select.dash-select { font: inherit; font-size: 13px; padding: 6px 10px; border-r
 .cx-head span:not(:first-child) { text-align: right; white-space: nowrap; }
 .cx-v { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 13px; }
 #caixa { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
-#caixa .mk-det { padding-right: 280px; }
+#caixa .mk-det { padding: 2px 0 10px 0; }
 @media (max-width: 760px) {
   body { padding: 12px; }
-  #caixa { grid-template-columns: 1fr; } #caixa .mk-det { padding-right: 0; }
+  #caixa { grid-template-columns: 1fr; } #caixa .mk-det { padding: 2px 0 10px 0; }
   #ponte .mk-det [data-draw="itens"], #ponte .mk-det [data-draw="itensCombinadas"] { margin-right: 0; }
   .vr-g { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -145,6 +145,44 @@ dash.calc('caixa_itens', { inputs: ['fluxo', 'cartao'], fn: (fluxo, cartao) => {
   return out;
 }});
 
+// Detalhe do quadro 6 mês a mês: cada linha traz o valor de cada uma das 5 colunas (mês escolhido e os 4 anteriores).
+dash.calc('caixa_itens5', { inputs: ['fluxo', 'cartao'], fn: (fluxo, cartao) => {
+  fluxo = window.vrFx(fluxo, 'conta'); cartao = window.vrFx(cartao, 'cartao');
+  const sel = dash.params().mes || window.vrMesAtual();
+  const meses = [0, 1, 2, 3, 4].map((k) => { const d0 = new Date(Date.UTC(Number(sel.slice(0, 4)), Number(sel.slice(5)) - 1 - k, 1)); return d0.getUTCFullYear() + '-' + String(d0.getUTCMonth() + 1).padStart(2, '0'); });
+  const col = (m) => meses.indexOf(m);
+  const f = fluxo.filter((r) => col(r.mes) >= 0);
+  const c5 = cartao.filter((r) => col(r.fatura) >= 0);
+  const out = [];
+  const limpa = (d) => String(d || '').replace(/\s+\d{2}\/\d{2}\s*$/, '').replace(/\s+/g, ' ').trim();
+  const agrupa = (grupo, rows, chave, sinal, mesDe) => {
+    const g = {};
+    rows.forEach((r) => {
+      const k = chave(r) || 'Sem categoria'; const c = col(mesDe(r));
+      if (!g[k]) g[k] = { cols: [0, 0, 0, 0, 0], trans: [] };
+      g[k].cols[c] += sinal * r.valor;
+      g[k].trans.push({ descricao: r.descricao + (r.data ? ' · ' + String(r.data).slice(0, 5) : ''), col: c, valor: sinal * r.valor });
+    });
+    Object.entries(g).sort((a, b) => (b[1].cols[0] - a[1].cols[0]) || (b[1].cols.reduce((x, y) => x + y, 0) - a[1].cols.reduce((x, y) => x + y, 0))).forEach(([k, v], i) => {
+      v.trans.sort((a, b) => (a.col - b.col) || (b.valor - a.valor));
+      out.push({ id: grupo + '-' + (i + 1), grupo, descricao: k, cols: v.cols, trans: v.trans });
+    });
+    return g;
+  };
+  const porMes = (r) => r.mes;
+  agrupa('proventos', f.filter((r) => r.categoria === 'Proventos FII'), (r) => limpa(r.descricao), 1, porMes);
+  agrupa('receitas', f.filter((r) => r.tipo === 'Receita' && r.categoria !== 'Proventos FII'), (r) => limpa(r.descricao), 1, porMes);
+  agrupa('resgates', f.filter((r) => r.tipo === 'Resgate investimento'), (r) => limpa(r.descricao), 1, porMes);
+  agrupa('contas', f.filter((r) => r.tipo === 'Despesa'), (r) => r.categoria, -1, porMes);
+  const cat = agrupa('cartao', c5, (r) => r.categoria, 1, (r) => r.fatura);
+  const pagas = [0, 0, 0, 0, 0]; f.filter((r) => r.tipo === 'Fatura cartão').forEach((r) => { pagas[col(r.mes)] -= r.valor; });
+  const detal = [0, 0, 0, 0, 0]; Object.values(cat).forEach((v) => v.cols.forEach((x, i) => { detal[i] += x; }));
+  const dif = pagas.map((p, i) => (p - detal[i] > 1 ? p - detal[i] : 0));
+  if (dif.some((x) => x > 0)) out.push({ id: 'cartao-dif', grupo: 'cartao', descricao: 'Parcelas antigas e itens sem detalhe', cols: dif, trans: [] });
+  agrupa('aportes', f.filter((r) => r.tipo === 'Aporte investimento'), (r) => limpa(r.descricao), -1, porMes);
+  return out;
+}});
+
 dash.calc('carteiras_mensal', { inputs: ['lancamentos', 'posicoes', 'inflacao'], fn: (lanc, posicoes, inflacao) => {
   const p = dash.params(); const sel = p.mes || window.vrMesAtual();
   const meses = window.vrMeses(sel, '12m');
