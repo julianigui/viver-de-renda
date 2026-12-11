@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Viver de renda — painel</title>
+<link rel="stylesheet" href="css/painel.css">
+</head>
+<body>
+
+<!-- Login -->
+<div id="tela-login" class="lg" hidden>
+  <div class="lg-box">
+    <h1 class="lg-t">Viver de renda</h1>
+    <p class="lg-s" id="lg-msg">Entre com seu e-mail e senha.</p>
+    <form id="lg-form" autocomplete="on">
+      <label>E-mail <input type="email" id="lg-email" autocomplete="username" required></label>
+      <label id="lg-senha-l">Senha <input type="password" id="lg-senha" autocomplete="current-password" minlength="8" required></label>
+      <button type="submit" class="mk-pill on lg-btn" id="lg-ok">Entrar</button>
+    </form>
+    <div class="lg-links">
+      <button type="button" class="lg-link" id="lg-criar">Primeiro acesso: criar senha</button>
+      <button type="button" class="lg-link" id="lg-esqueci">Esqueci a senha</button>
+    </div>
+  </div>
+</div>
+
+<!-- Nova senha (link de recuperação) -->
+<div id="tela-nova" class="lg" hidden>
+  <div class="lg-box">
+    <h1 class="lg-t">Nova senha</h1>
+    <form id="nv-form">
+      <label>Nova senha <input type="password" id="nv-senha" autocomplete="new-password" minlength="8" required></label>
+      <button type="submit" class="mk-pill on lg-btn">Salvar</button>
+    </form>
+    <p class="lg-s" id="nv-msg"></p>
+  </div>
+</div>
+
+<div id="tela-app" hidden>
+<div class="mk">
+  <div class="mk-tabs" id="abas">
+    <button type="button" class="mk-tab on" data-tela="geral">Visão geral</button>
+    <button type="button" class="mk-tab" data-tela="div">Dividendos</button>
+    <span class="mk-user"><span id="mk-email"></span> · <button type="button" class="lg-link" id="sair">Sair</button></span>
+  </div>
+  <div class="mk-top" id="filtros">
+    <button type="button" class="mk-pill on" data-periodo="mes">Mês</button>
+    <button type="button" class="mk-pill" data-periodo="ano">Ano (YTD)</button>
+    <button type="button" class="mk-pill" data-periodo="3m">3 meses</button>
+    <button type="button" class="mk-pill" data-periodo="6m">6 meses</button>
+    <button type="button" class="mk-pill" data-periodo="12m">12 meses</button>
+    <span class="mk-sel">
+      <select class="dash-select" id="sel-mes" data-draw="mes" aria-label="Mês"></select>
+      <details class="mk-multi" id="sel-carteira">
+        <summary id="sel-cart-txt">casal</summary>
+        <div class="mk-multi-p">
+          <label><input type="checkbox" value="Casal" checked> casal</label>
+          <label><input type="checkbox" value="Gui"> Gui</label>
+          <label><input type="checkbox" value="Roberta"> Roberta</label>
+          <label><input type="checkbox" value="Beatriz"> Mãe</label>
+          <div class="mk-sub" style="margin:4px 0 0">Marque várias para somar. “casal” já inclui Gui e Roberta.</div>
+        </div>
+      </details>
+    </span>
+  </div>
+
+  <div id="tela-geral">
+  <div class="vr-secs" id="cartoes2" data-draw="cards2"></div>
+
+  <div class="mk-h">4 · Termômetro da retirada</div>
+  <div class="mk-thermo" id="termometro" data-draw="termo" role="img" aria-label="Termômetro: verde até 3,5%, amarelo até 5%, vermelho acima"></div>
+
+  <div class="mk-h">5 · Ponte do patrimônio no período</div>
+  <div class="mk-sub">Valorização e inflação pelo extrato de <span data-draw="txt" data-source="ponte" data-field="mes_inv_txt">—</span>. Clique em cada linha para abrir.</div>
+  <div class="mk-ponte" id="ponte">
+    <div class="pt-head" data-draw="vhHead"></div>
+    <details class="mk-row" id="p-inicio">
+      <summary><span class="mk-name">Patrimônio em <span data-draw="txt" data-source="ponte" data-field="inicio_data">—</span></span><span class="mk-val" style="font-weight:500" data-draw="v" data-fmt="mil" data-source="ponte" data-field="inicio">—</span><span style="display:contents" data-draw="vhCells" data-field="inicio" data-fmt="mil"></span></summary>
+      <div class="mk-det">
+        <div class="pdet" data-draw="pdet" data-field="inicio_brl" data-fmt="mil" data-lbl="Investimentos em reais"></div>
+        <div class="pdet" data-draw="pdet" data-field="inicio_usd" data-fmt="mil" data-lbl="Investimentos em dólar (em R$)"></div>
+      </div>
+    </details>
+    <details class="mk-row" id="p-valorizacao">
+      <summary><span class="mk-name"><span class="mk-bar" data-draw="bar" data-field="ganhos" data-cor="#97C459"></span>Valorização e rendimentos</span><span class="mk-val" data-draw="v" data-fmt="smil" data-color="1" data-source="ponte" data-field="ganhos">—</span><span style="display:contents" data-draw="vhCells" data-field="ganhos" data-fmt="smil" data-color="1"></span></summary>
+      <div class="mk-det">
+        <div class="pdet" data-draw="pdet" data-field="ganhos_brl" data-fmt="smil" data-lbl="Investimentos em reais"></div>
+        <div class="pdet" data-draw="pdet" data-field="ganhos_usd" data-fmt="smil" data-lbl="Investimentos em dólar (em R$)"></div>
+        <div class="pdet" data-draw="pdet" data-field="rent" data-fmt="spct2" data-lbl="Rentabilidade líquida no período"></div>
+      </div>
+    </details>
+    <details class="mk-row" id="p-inflacao">
+      <summary><span class="mk-name"><span class="mk-bar" data-draw="bar" data-field="perda_inf" data-cor="#F09595"></span>Perda com inflação (IPCA/CPI)</span><span class="mk-val" data-draw="v" data-fmt="smil" data-color="1" data-source="ponte" data-field="perda_inf">—</span><span style="display:contents" data-draw="vhCells" data-field="perda_inf" data-fmt="smil" data-color="1"></span></summary>
+      <div class="mk-det">
+        <div class="pdet" data-draw="pdet" data-field="ipca" data-fmt="pct2" data-lbl="IPCA no período (sobre os reais)"></div>
+        <div class="pdet" data-draw="pdet" data-field="cpi" data-fmt="pct2" data-lbl="Inflação americana CPI (sobre os dólares)"></div>
+        <div class="pdet" data-draw="pdet" data-field="perda_brl" data-fmt="smil" data-lbl="Perda nos reais"></div>
+        <div class="pdet" data-draw="pdet" data-field="perda_usd" data-fmt="smil" data-lbl="Perda nos dólares"></div>
+      </div>
+    </details>
+    <details class="mk-row" id="p-entradas">
+      <summary><span class="mk-name"><span class="mk-bar" data-draw="bar" data-field="entradas" data-cor="#97C459"></span>Entradas na conta (proventos, trabalho) <span class="mk-mute" style="font-size:11px">· referência, não soma</span></span><span class="mk-val" data-draw="v" data-fmt="smil" data-color="1" data-source="ponte" data-field="entradas">—</span><span style="display:contents" data-draw="vhCells" data-field="entradas" data-fmt="smil" data-color="1"></span></summary>
+      <div class="mk-det">
+        <div class="mk-sub" style="margin-top:6px">Proventos de FIIs</div><div data-draw="itens" data-grupo="proventos"></div>
+        <div class="mk-sub" style="margin-top:6px">Trabalho e outras receitas</div><div data-draw="itens" data-grupo="receitas"></div>
+      </div>
+    </details>
+    <details class="mk-row" id="p-saidas">
+      <summary><span class="mk-name"><span class="mk-bar" data-draw="bar" data-field="saidas" data-cor="#F09595"></span>Saídas para viver (casa + cartões) <span class="mk-mute" style="font-size:11px">· referência, não soma</span></span><span class="mk-val" data-draw="v" data-fmt="smil" data-color="1" data-source="ponte" data-field="saidas">—</span><span style="display:contents" data-draw="vhCells" data-field="saidas" data-fmt="smil" data-color="1"></span></summary>
+      <div class="mk-det">
+        <div data-draw="itensCombinadas" data-grupos="contas,cartao"></div>
+      </div>
+    </details>
+    <details class="mk-row" id="p-aportes">
+      <summary><span class="mk-name"><span class="mk-bar" data-draw="bar" data-field="movim" data-cor="#B4B2A9"></span>Movimentações (resgates, saques, depósitos)</span><span class="mk-val" data-draw="v" data-fmt="smil" data-color="1" data-source="ponte" data-field="movim">—</span><span style="display:contents" data-draw="vhCells" data-field="movim" data-fmt="smil" data-color="1"></span></summary>
+      <div class="mk-det"><div class="mk-sub" style="margin-top:6px">Tudo que saiu das aplicações para gastar ou investir fora (ex.: Liquide) e tudo que entrou de fora (ex.: venda de participação). Troca entre aplicações aparece como saída numa e entrada na outra, e se anula no total.</div><div data-draw="movItens"></div></div>
+    </details>
+    <details class="mk-row mk-strong" id="p-fim">
+      <summary><span class="mk-name">Patrimônio em <span data-draw="txt" data-source="ponte" data-field="fim_data">—</span>, em reais de hoje</span><span class="mk-val" data-draw="v" data-fmt="mil" data-source="ponte" data-field="fim_real">—</span><span style="display:contents" data-draw="vhCells" data-field="fim_real" data-fmt="mil"></span></summary>
+      <div class="mk-det">
+        <div class="pdet" data-draw="pdet" data-field="patrimonio" data-fmt="mil" data-lbl="Patrimônio no extrato do banco (sem descontar inflação)"></div>
+        <div class="pdet" data-draw="pdet" data-field="fora_ponte" data-fmt="smil" data-lbl="Diferença não explicada (variação do dólar e ajustes)"></div>
+      </div>
+    </details>
+  </div>
+
+  <div class="mk-h">6 · Dinheiro do período: de onde veio e para onde foi</div>
+  <div class="mk-boxes" id="caixa">
+    <div class="mk-box" id="entrou">
+      <div class="cx-grid cx-head" data-draw="cxHead" data-lbl="Entrou na conta"></div>
+      <details class="mk-row"><summary class="cx-grid"><span class="mk-name">Proventos FIIs</span><span style="display:contents" data-draw="cxCells" data-field="proventos"></span></summary>
+        <div class="mk-det"><div data-draw="itens" data-grupo="proventos"></div></div></details>
+      <details class="mk-row"><summary class="cx-grid"><span class="mk-name">Trabalho e outras receitas</span><span style="display:contents" data-draw="cxCells" data-field="receitas"></span></summary>
+        <div class="mk-det"><div data-draw="itens" data-grupo="receitas"></div></div></details>
+      <details class="mk-row"><summary class="cx-grid"><span class="mk-name">Resgates de investimentos</span><span style="display:contents" data-draw="cxCells" data-field="resgates"></span></summary>
+        <div class="mk-det"><div data-draw="itens" data-grupo="resgates"></div></div></details>
+      <div class="mk-tot cx-grid"><span>Total</span><span style="display:contents" data-draw="cxCells" data-field="entrou"></span></div>
+    </div>
+    <div class="mk-box" id="saiu">
+      <div class="cx-grid cx-head" data-draw="cxHead" data-lbl="Saiu da conta"></div>
+      <details class="mk-row"><summary class="cx-grid"><span class="mk-name">Casa, escola, saúde (PIX/boletos)</span><span style="display:contents" data-draw="cxCells" data-field="contas"></span></summary>
+        <div class="mk-det"><div data-draw="itens" data-grupo="contas"></div></div></details>
+      <details class="mk-row"><summary class="cx-grid"><span class="mk-name">Faturas de cartão</span><span style="display:contents" data-draw="cxCells" data-field="faturas"></span></summary>
+        <div class="mk-det"><div data-draw="itens" data-grupo="cartao"></div></div></details>
+      <details class="mk-row"><summary class="cx-grid"><span class="mk-name">Aporte Liquide</span><span style="display:contents" data-draw="cxCells" data-field="aportes"></span></summary>
+        <div class="mk-det"><div data-draw="itens" data-grupo="aportes"></div></div></details>
+      <div class="mk-tot cx-grid"><span>Total</span><span style="display:contents" data-draw="cxCells" data-field="saiu"></span></div>
+    </div>
+  </div>
+  <div class="mk-foot">Resgates não entram na ponte: só tiram dinheiro do investimento e põem na conta, sem mudar o total. Conta e cartões vêm do Open Finance; valorização e inflação, dos extratos mensais. Colunas: mês a mês, do mês escolhido para trás. Ao abrir uma linha, o detalhe é do período escolhido. Segue a pessoa escolhida no seletor: contas Itaú do Gui e da Roberta desde jan/26 (Roberta sem dados em mar/26 no Open Finance). A Mãe ainda não tem conta corrente ligada, por isso aqui fica “—”. — = sem dado no mês.</div>
+
+  <details class="mk-row mk-strong" id="p-mensal" style="margin-top: 1rem; border-top: 1px solid var(--color-border-line)">
+    <summary><span class="mk-name">7 · Patrimônio mês a mês por carteira</span></summary>
+    <div class="mk-det" style="padding-left: 0">
+      <div class="mk-mensal-wrap"><div data-draw="tabelaMensal"></div></div>
+      <div class="mk-foot">Cada linha na moeda da carteira (US$ = dólares). Clique numa carteira para ver conta por conta. ≈ = estimativa: falta o extrato oficial de alguma conta no mês, então usa a posição de mercado ou o último extrato. — = sem extrato. "Casal · total em R$" converte os dólares pela PTAX do mês.</div>
+    </div>
+  </details>
+  </div>
+
+  <div id="tela-div" hidden>
+    <div class="mk-top" id="moedas" data-draw="divMoeda">
+      <button type="button" class="mk-pill2 on" data-moeda="BRL">Real (R$)</button>
+      <button type="button" class="mk-pill2" data-moeda="USD">Dólar (US$)</button>
+    </div>
+    <div class="mk-cards" id="div-cartoes" data-draw="divCards"></div>
+    <div class="mk-h">Dividendos recebidos por mês</div>
+    <div id="div-grafico" data-draw="divGrafico" style="margin-bottom: 1.5rem"></div>
+    <div class="mk-h">Por ativo</div>
+    <div class="mk-sub" id="div-sub">Clique numa linha para ver cada pagamento.</div>
+    <div id="div-tabela" data-draw="divTabela" style="margin-bottom: 1.5rem"></div>
+    <div class="mk-h">Mapa dos últimos 12 meses por ativo</div>
+    <div class="dv-legenda" id="dv-cores" style="align-items:center">
+      <span style="display:flex;align-items:center"><span class="dv-dot" style="background:#d9534f"></span>vermelho: abaixo de <input id="cor-a" class="dv-in" type="number" step="0.01" value="1" aria-label="Vermelho abaixo de (%)"> %</span>
+      <span style="display:flex;align-items:center"><span class="dv-dot" style="background:#e8a317"></span>amarelo: entre os dois</span>
+      <span style="display:flex;align-items:center"><span class="dv-dot" style="background:#338ced"></span>azul: a partir de <input id="cor-b" class="dv-in" type="number" step="0.01" value="1.11" aria-label="Azul a partir de (%)"> %</span>
+    </div>
+    <div class="dv-scroll"><div id="div-mapa" data-draw="divMapa"></div></div>
+    <div class="mk-foot" id="div-nota" data-draw="divNota"></div>
+  </div>
+  <div class="mk-foot" id="atualizado"></div>
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/runtime.js"></script>
+<script src="js/calculos.js"></script>
+<script src="js/desenhos.js"></script>
+<script src="js/inicio.js"></script>
+</body>
+</html>
