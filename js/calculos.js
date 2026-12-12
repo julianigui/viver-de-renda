@@ -189,8 +189,8 @@ dash.calc('carteiras_mensal', { inputs: ['lancamentos', 'posicoes', 'inflacao'],
   const ant = (m, k) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 - k, 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
   const pref = { G: 'Gui', R: 'Roberta', B: 'Beatriz' };
   const contas = {};
-  const conta = (id, b) => { if (!contas[id]) contas[id] = Object.assign({ id, of: {}, est: {} }, b); return contas[id]; };
-  lanc.forEach((r) => { const c = conta(r.id, { titular: r.titular, inst: r.inst, nome: r.nome, moeda: r.moeda, finalidade: r.finalidade, casal: r.casal }); c.of[r.mes] = (c.of[r.mes] || 0) + r.saldo_final; if (r.estimativa) c.est[r.mes + '!'] = true; });
+  const conta = (id, b) => { if (!contas[id]) contas[id] = Object.assign({ id, of: {}, est: {}, lm: {} }, b); return contas[id]; };
+  lanc.forEach((r) => { const c = conta(r.id, { titular: r.titular, inst: r.inst, nome: r.nome, moeda: r.moeda, finalidade: r.finalidade, casal: r.casal }); c.of[r.mes] = (c.of[r.mes] || 0) + r.saldo_final; if (!r.sint) { const x = c.lm[r.mes] || (c.lm[r.mes] = { g: 0, b: 0, mov: 0 }); x.g += r.saldo_final - r.si - r.aportes + r.resgates + (r.prov || 0); x.b += r.si + (r.aportes - r.resgates) / 2; x.mov += r.aportes - r.resgates; } if (r.estimativa) c.est[r.mes + '!'] = true; });
   posicoes.forEach((r) => {
     const id = r.id === 'G-IMIA-OUTRAS' ? 'G-IMIA-LSJ' : r.id;
     const tit = pref[id.split('-')[0]]; if (!tit) return;
@@ -201,14 +201,14 @@ dash.calc('carteiras_mensal', { inputs: ['lancamentos', 'posicoes', 'inflacao'],
   const ultimo = (c, m) => { for (let k = 1; k <= 3; k++) { const mm = ant(m, k); if (c.of[mm] !== undefined) return c.of[mm]; if (c.est[mm] !== undefined) return c.est[mm]; } return undefined; };
   const temDado = (cs, m) => cs.some((c) => Object.keys(c.of).concat(Object.keys(c.est)).some((x) => x >= m && x <= sel));
   const valor = (c, m, cs) => {
-    if (c.of[m] !== undefined) return { v: c.of[m], est: !!c.est[m + '!'] };
+    if (c.of[m] !== undefined) { const x = c.lm[m]; return { v: c.of[m], est: !!c.est[m + '!'], g: x ? x.g : undefined, b: x ? x.b : undefined, mov: x ? x.mov : undefined }; }
     if (c.est[m] !== undefined) return { v: c.est[m], est: true };
     const u = ultimo(c, m);
     if (u && temDado(cs, m)) return { v: u, est: true };
     return null;
   };
   const rotulo = (c) => { const nm = c.nome || c.id; return (c.inst && nm.indexOf(c.inst) !== 0 ? c.inst + ' · ' : '') + nm; };
-  const soma = (cels) => meses.map((m, i) => { const xs = cels.map((l) => l[i]).filter(Boolean); if (!xs.length) return null; return { v: xs.reduce((s, x) => s + x.v, 0), est: xs.some((x) => x.est) }; });
+  const soma = (cels) => meses.map((m, i) => { const xs = cels.map((l) => l[i]).filter(Boolean); if (!xs.length) return null; const ys = xs.filter((x) => x.g !== undefined); return { v: xs.reduce((s, x) => s + x.v, 0), est: xs.some((x) => x.est), g: ys.length ? ys.reduce((s, x) => s + x.g, 0) : undefined, b: ys.length ? ys.reduce((s, x) => s + x.b, 0) : undefined, mov: ys.length ? ys.reduce((s, x) => s + x.mov, 0) : undefined }; });
   const out = [];
   const add = (carteira, moeda, filtro) => {
     const cs = lista.filter((c) => c.moeda === moeda && filtro(c));
@@ -234,7 +234,8 @@ dash.calc('carteiras_mensal', { inputs: ['lancamentos', 'posicoes', 'inflacao'],
       const b = brl ? brl.cel[i] : null, u = usd ? usd.cel[i] : null, px = ptax(m);
       if (!b && !u) return null;
       if (u && !px) return null;
-      return { v: (b ? b.v : 0) + (u ? u.v * px.v : 0), est: !!((b && b.est) || (u && (u.est || px.est))) };
+      const fx = (k) => { const bv = b && b[k] !== undefined ? b[k] : 0, uv = u && u[k] !== undefined ? u[k] * px.v : 0; return (b && b[k] !== undefined) || (u && u[k] !== undefined) ? bv + uv : undefined; };
+      return { v: (b ? b.v : 0) + (u ? u.v * px.v : 0), est: !!((b && b.est) || (u && (u.est || px.est))), g: fx('g'), b: fx('b'), mov: fx('mov') };
     });
     out.push({ carteira: 'Casal', moeda: 'total em R$', meses, cel, contas: [] });
   }

@@ -264,7 +264,16 @@
       td.appendChild(sm);
     }
   };
-  const variacoesDe = (cel) => cel.map((c, i) => { if (i === 0 || !c) return null; const pr = cel[i - 1]; if (!pr || !pr.v) return null; return (c.v - pr.v) / pr.v; });
+  // rentabilidade do mês sem as movimentações: ganho ÷ (saldo inicial + metade do que entrou/saiu), igual à aba Resumo
+  const variacoesDe = (cel) => cel.map((c) => (c && c.g !== undefined && c.b > 0 ? c.g / c.b : null));
+  const fmovim = (v) => (Math.abs(v) < 1 ? '—' : (v > 0 ? '+ ' : '− ') + n1.format(Math.abs(v) / 1e3) + ' mil');
+  const linhaMov = (tbody, cel, recuo) => {
+    const tr = tbody.insertRow(); tr.style.display = 'none';
+    const t0 = tr.insertCell(); t0.textContent = '↳ movimentações'; t0.title = 'Depósitos (+) e saques/resgates (−) do mês. Não entram na rentabilidade.';
+    t0.style.cssText = 'padding-left:' + recuo + 'px;font-size:10px;font-style:italic;color:var(--color-fg-muted);font-weight:400';
+    cel.forEach((c) => { const td = tr.insertCell(); const v = c && c.mov !== undefined ? c.mov : null; td.style.cssText = 'font-size:10px;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap;color:' + (v === null || Math.abs(v) < 1 ? 'var(--color-fg-muted)' : v > 0 ? 'var(--color-ok)' : 'var(--color-bad)'); td.textContent = v === null ? '—' : fmovim(v); });
+    return tr;
+  };
   const preencher = (tr, cel, small) => {
     const vars = variacoesDe(cel);
     cel.forEach((c, i) => {
@@ -302,12 +311,14 @@
       } else td0.textContent = nomeLinha;
       preencher(tr, r.cel, false);
       const detRows = []; const subAll = [];
+      if (ativos.length) detRows.push(linhaMov(tbody, r.cel, 12));
       ativos.forEach((at) => {
         const atr = tbody.insertRow(); atr.style.display = 'none';
         const atd0 = atr.insertCell(); atd0.textContent = at.nome; atd0.title = at.nome + ' (' + at.id + ')';
         atd0.style.cssText = 'padding-left:20px;font-size:10px;color:var(--color-fg-muted);font-weight:400;max-width:260px;overflow:hidden;text-overflow:ellipsis';
         preencher(atr, at.cel, true);
         detRows.push(atr);
+        detRows.push(linhaMov(tbody, at.cel, 20));
         if (at.subs && at.subs.length) {
           const subRows = [];
           const ar2 = el_('span', 'font-size:9px', '▸ '); atd0.prepend(ar2); atr.style.cursor = 'pointer';

@@ -83,7 +83,7 @@ window.VDR = (function () {
     const orc = cfgs.find((r) => r.chave === 'orcamento_mensal');
     const orcamento = [{ orcamento_mensal: orc ? Number(orc.valor) : null }];
     const posicoes = pos.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, ativo: r.ativo, classe: r.classe || '', moeda: r.moeda || '', valor: n(r.valor) }));
-    const lancamentos = lan.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, titular: r.titular, inst: r.instituicao || '', nome: r.nome || '', moeda: r.moeda, finalidade: r.finalidade || '', casal: r.no_casal ? 'Sim' : 'Não', aportes: n(r.aportes) || 0, resgates: n(r.resgates) || 0, saldo_final: n(r.saldo_final), si: n(r.saldo_inicial) || 0, estimativa: !!r.estimativa }));
+    const lancamentos = lan.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, titular: r.titular, inst: r.instituicao || '', nome: r.nome || '', moeda: r.moeda, finalidade: r.finalidade || '', casal: r.no_casal ? 'Sim' : 'Não', aportes: n(r.aportes) || 0, resgates: n(r.resgates) || 0, saldo_final: n(r.saldo_final), si: n(r.saldo_inicial) || 0, prov: n(r.proventos) || 0, estimativa: !!r.estimativa }));
     // conta que entra já com saldo inicial (sem extrato do mês anterior): cria o saldo do mês anterior a partir do saldo inicial
     const prim = {}; lancamentos.forEach((r) => { if (!prim[r.id] || r.mes < prim[r.id].mes) prim[r.id] = r; });
     Object.values(prim).forEach((r) => { if (r.si > 0) { const [y, mm] = r.mes.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 2, 1)); lancamentos.push(Object.assign({}, r, { mes: d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'), aportes: 0, resgates: 0, saldo_final: r.si, sint: true })); } });
