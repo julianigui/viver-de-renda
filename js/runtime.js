@@ -78,8 +78,8 @@ window.VDR = (function () {
     const resumo = res.map((r) => ({ carteira: r.titular, moeda: r.moeda, mes: ym(r.mes), renda_real: n(r.renda_real_brl) || 0, aportes_ret: n(r.aportes_ret_brl) || 0, patrimonio: n(r.patrimonio_brl) || 0, ganho: n(r.ganho_brl) || 0 }))
       .filter((r) => r.patrimonio || r.aportes_ret);
     const inflacao = idx.map((r) => ({ mes: ym(r.mes), ipca: n(r.ipca), cpi: n(r.cpi), ptax: n(r.ptax) }));
-    const fluxo = flx.map((r) => ({ mes: ym(r.mes), data: br(r.data), conta: r.conta, descricao: r.descricao, valor: n(r.valor) || 0, forma: r.forma || '', tipo: r.tipo || '', categoria: r.categoria || '', item: r.item || '' }));
-    const cartao = crt.map((r) => ({ fatura: ym(r.fatura), data: br(r.data), cartao: r.cartao, descricao: r.descricao, valor: n(r.valor) || 0, parcela: r.parcela || '', categoria: r.categoria || 'Sem categoria' }));
+    const fluxo = flx.map((r) => ({ mes: ym(r.mes), data: br(r.data), conta: r.conta, descricao: r.descricao, valor: n(r.valor) || 0, forma: r.forma || '', tipo: r.tipo || '', categoria: r.categoria || '', item: r.item || '', hora: r.hora || null }));
+    const cartao = crt.map((r) => ({ fatura: ym(r.fatura), data: br(r.data), cartao: r.cartao, descricao: r.descricao, valor: n(r.valor) || 0, parcela: r.parcela || '', categoria: r.categoria || 'Sem categoria', hora: r.hora || null }));
     const orc = cfgs.find((r) => r.chave === 'orcamento_mensal');
     const orcamento = [{ orcamento_mensal: orc ? Number(orc.valor) : null }];
     const posicoes = pos.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, ativo: r.ativo, classe: r.classe || '', moeda: r.moeda || '', valor: n(r.valor) }));

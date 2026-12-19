@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Viver de renda — painel</title>
-<link rel="stylesheet" href="css/painel.css">
+<link rel="stylesheet" href="css/painel.css?v=20261219b">
 </head>
 <body>
 
@@ -43,6 +43,7 @@
   <div class="mk-tabs" id="abas">
     <button type="button" class="mk-tab on" data-tela="geral">Visão geral</button>
     <button type="button" class="mk-tab" data-tela="div">Dividendos</button>
+    <button type="button" class="mk-tab" data-tela="desp">Despesas</button>
     <span class="mk-user"><span id="mk-email"></span> · <button type="button" class="lg-link" id="sair">Sair</button></span>
   </div>
   <div class="mk-top" id="filtros">
@@ -180,15 +181,51 @@
     <div class="dv-scroll"><div id="div-mapa" data-draw="divMapa"></div></div>
     <div class="mk-foot" id="div-nota" data-draw="divNota"></div>
   </div>
+  <div id="tela-desp" hidden>
+    <div data-draw="dpPills">
+      <div class="dp-row"><span class="dp-lb">Quem</span>
+        <button type="button" class="mk-pill" data-quem="Casal">Casal</button>
+        <button type="button" class="mk-pill" data-quem="Gui">Guilherme</button>
+        <button type="button" class="mk-pill" data-quem="Roberta">Roberta</button>
+        <button type="button" class="mk-pill" data-quem="Beatriz">Beatriz</button>
+      </div>
+      <div class="dp-row"><span class="dp-lb">Forma</span>
+        <button type="button" class="mk-pill" data-forma="todas">Todas</button>
+        <button type="button" class="mk-pill" data-forma="cartao">Cartão</button>
+        <button type="button" class="mk-pill" data-forma="pix">Pix</button>
+        <button type="button" class="mk-pill" data-forma="boleto">Boleto</button>
+        <button type="button" class="mk-pill" data-forma="outros">Outros</button>
+      </div>
+    </div>
+    <div class="mk-cards dp-cards" data-draw="dpCards"></div>
+    <div class="mk-h">Despesas por categoria (R$ mil)</div>
+    <div class="mk-sub">Clique numa categoria para ver os itens, e num item para ver cada lançamento. Colunas destacadas = período escolhido; * = mês em andamento.</div>
+    <div data-draw="dpGrade"></div>
+    <div class="mk-foot">Despesas = saídas da conta corrente classificadas como despesa (Pix, boleto, débito) + compras no cartão pela data da compra (estornos descontam). Não entram faturas pagas, aplicações nem transferências entre contas. Assinaturas = tudo que é mensal fora as contas da casa e a escola (streaming, Claude, Petz, TotalPass…).</div>
+    <div class="dp-hh">
+      <div class="mk-h" style="margin:0">Quando vocês gastam</div>
+      <div class="dp-row" data-draw="dpPills" style="margin:0">
+        <button type="button" class="mk-pill" data-vis="cal">Por dia do mês</button>
+        <button type="button" class="mk-pill" data-vis="sem">Semana típica</button>
+        <span style="width:6px"></span>
+        <button type="button" class="mk-pill" data-med="n">Quantidade</button>
+        <button type="button" class="mk-pill" data-med="v">Valor</button>
+        <select class="dash-select" id="dp-horas" aria-label="Faixa de horas"><option value="7-23">Horas: 7h–23h</option><option value="9-18">Horas: 9h–18h</option><option value="0-23">Horas: 0h–23h</option></select>
+      </div>
+    </div>
+    <div class="dp-hcards" data-draw="dpHeatCards"></div>
+    <div data-draw="dpHeat"></div>
+  </div>
   <div class="mk-foot" id="atualizado"></div>
 </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="js/config.js"></script>
-<script src="js/runtime.js"></script>
-<script src="js/calculos.js"></script>
-<script src="js/desenhos.js"></script>
-<script src="js/inicio.js"></script>
+<script src="js/config.js?v=20261219b"></script>
+<script src="js/runtime.js?v=20261219b"></script>
+<script src="js/calculos.js?v=20261219b"></script>
+<script src="js/desenhos.js?v=20261219b"></script>
+<script src="js/despesas.js?v=20261219b"></script>
+<script src="js/inicio.js?v=20261219b"></script>
 </body>
 </html>

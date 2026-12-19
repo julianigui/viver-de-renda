@@ -12,7 +12,7 @@ const doc = { querySelectorAll: () => [], getElementById: () => null, addEventLi
 const carregar = (f) => new Function('window', 'document', 'localStorage', 'console', 'self', 'globalThis', 'with (window) {' + lerArq(dir + f) + '\n}')(win, doc, ls, { log() {}, error() {}, warn() {} }, win, win);
 win.window = win; win.document = doc;
 win.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: {} }), onAuthStateChange: () => {} }, from: () => ({}) }) };
-['config.js', 'runtime.js', 'calculos.js'].forEach((f) => { try { carregar(f); } catch (e) { log('ERRO ao carregar ' + f + ': ' + e); throw e; } });
+['config.js', 'runtime.js', 'calculos.js', 'despesas.js'].forEach((f) => { try { carregar(f); } catch (e) { log('ERRO ao carregar ' + f + ': ' + e); throw e; } });
 
 let falhas = 0;
 const confere = (nome, ok, extra) => { log((ok ? 'ok     ' : 'FALHOU ') + nome + (ok ? '' : ' -> ' + extra)); if (!ok) falhas++; };
@@ -55,6 +55,32 @@ if (r2.status === 'ok') {
   const b2 = r2.data[0].brl;
   confere('com extrato do mês, saques vêm do extrato (27 mil, sem somar a conta)', perto(b2.saques, 27000), b2.saques);
 } else confere('cards com extrato', false, JSON.stringify(r2));
+
+// ---------- aba Despesas ----------
+const FX = (d, v, forma, cat, conta, hora) => ({ mes: d.slice(6) + '-' + d.slice(3, 5), data: d, conta: conta || 'Itaú CC', descricao: 'X ' + cat, valor: v, forma, tipo: v < 0 ? 'Despesa' : 'Receita', categoria: cat, item: '', hora: hora || null });
+const CX = (d, v, cat, cartao, hora) => ({ fatura: '2026-12', data: d, cartao: cartao || '9104', descricao: 'LOJA ' + cat, valor: v, parcela: '', categoria: cat, hora: hora || null });
+dash.carregar(Object.assign({}, dados, {
+  fluxo: [FX('05/12/2026', -1000, 'PIX', 'Casa', 'Itaú CC', '2026-12-05T15:30:00Z'), FX('06/12/2026', -500, 'BOLETO', 'Educação', 'Itaú CC Roberta'), FX('07/12/2026', 9000, 'PIX', 'Receita'),
+    Object.assign(FX('08/12/2026', -40000, 'BOLETO', 'x'), { tipo: 'Fatura cartão' }), FX('10/11/2026', -300, 'PIX', 'Casa')],
+  cartao: [CX('03/12/2026', 200, 'Assinaturas', '9104', '2026-12-03T23:10:00Z'), CX('04/12/2026', -50, 'Estorno', 'Roberta 9587')],
+}));
+dash.setParams({ carteira: 'Casal', mes: hojeMes, periodo: 'mes', dforma: 'todas' });
+let dp = dash.data('despesas');
+confere('despesas calcula sem erro', dp.status === 'ok', JSON.stringify(dp.error));
+if (dp.status === 'ok') {
+  const x = dp.data[0];
+  confere('gasto do mês = conta (Pix + boleto) + cartão, sem fatura paga nem receita (1.650)', perto(x.mesSel, 1650), x.mesSel);
+  confere('grade tem 6 colunas mesmo no período Mês', x.cols.length === 6, x.cols.length);
+  confere('mês anterior soma novembro (300)', perto(x.mesAnt, 300), x.mesAnt);
+  confere('hora vem no fuso de Brasília (15:30Z = 12h; 23:10Z = 20h)', x.porHora[12] && x.porHora[12].n === 1 && x.porHora[20] && x.porHora[20].n === 1, JSON.stringify(x.porHora));
+  confere('compra no cartão das 20h de 03/12 cai no dia 3 do calendário', x.dias[2].n === 1, x.dias[2].n);
+}
+dash.setParams({ dforma: 'cartao' }); dp = dash.data('despesas');
+confere('filtro Cartão só soma cartão (150)', dp.status === 'ok' && perto(dp.data[0].mesSel, 150), dp.status === 'ok' && dp.data[0].mesSel);
+dash.setParams({ dforma: 'todas', carteira: 'Roberta' }); dp = dash.data('despesas');
+confere('filtro Roberta (boleto 500 − estorno 50 = 450)', dp.status === 'ok' && perto(dp.data[0].mesSel, 450), dp.status === 'ok' && dp.data[0].mesSel);
+dash.setParams({ carteira: 'Beatriz' }); dp = dash.data('despesas');
+confere('Beatriz sem dados mostra aviso', dp.status === 'ok' && dp.data[0].vazio && dp.data[0].soBeatriz, '');
 
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');

@@ -8,7 +8,7 @@
   // abas
   const marcarAba = (t) => {
     document.querySelectorAll('.mk-tab').forEach((b) => b.classList.toggle('on', b.dataset.tela === t));
-    $('tela-geral').hidden = t !== 'geral'; $('tela-div').hidden = t !== 'div';
+    $('tela-geral').hidden = t !== 'geral'; $('tela-div').hidden = t !== 'div'; $('tela-desp').hidden = t !== 'desp';
   };
   document.querySelectorAll('.mk-tab').forEach((b) => b.addEventListener('click', () => marcarAba(b.dataset.tela)));
   // período
@@ -34,7 +34,7 @@
     if (!cur.length) cur = ['Casal'];
     dash.setParams({ carteira: cur.join(',') }); pintar();
   }));
-  pintar();
+  pintar(); cs.addEventListener('vr-pintar', pintar);
   document.addEventListener('click', (e) => { if (!cs.contains(e.target)) cs.open = false; });
 
   // ---------- login ----------

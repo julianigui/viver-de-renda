@@ -127,3 +127,48 @@ select.dash-select { font: inherit; font-size: 13px; padding: 6px 10px; border-r
   #ponte .mk-det [data-draw="itens"], #ponte .mk-det [data-draw="itensCombinadas"] { margin-right: 0; }
   .vr-g { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* aba Despesas */
+.dp-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.dp-lb { font-size: 12px; color: var(--color-fg-muted); width: 52px; }
+.dp-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 8px 0 1.25rem; }
+.dp-cards .mk-big { font-size: 18px; white-space: nowrap; }
+.dp-cards .mk-note { font-size: 12px; }
+.dp-scroll { overflow-x: auto; }
+.dp-t { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dp-t th, .dp-t td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+.dp-t th { font-weight: 500; color: var(--color-fg-muted); }
+.dp-t th:first-child, .dp-t td:first-child { text-align: left; position: sticky; left: 0; background: var(--color-bg); min-width: 170px; }
+.dp-t .dp-per { background: var(--color-panel); }
+.dp-t .dp-tot { font-weight: 500; }
+.dp-t tr.dp-cat, .dp-t tr.dp-item { cursor: pointer; }
+.dp-t tr.dp-cat:hover td, .dp-t tr.dp-item:hover td { background: var(--color-panel); }
+.dp-t tr.dp-cat td:first-child { font-weight: 500; }
+.dp-t tr.dp-item td { color: var(--color-fg-muted); border-bottom-style: dashed; }
+.dp-t tfoot td { font-weight: 500; border-top: 1px solid var(--color-fg-muted); }
+.dp-seta { display: inline-block; width: 14px; font-size: 10px; color: var(--color-fg-muted); }
+.dp-t tr.dp-tx td { position: static; white-space: normal; background: var(--color-panel); padding: 6px 8px 8px 38px; }
+.dp-txl { display: grid; grid-template-columns: 100px 60px minmax(0, 1fr) 90px; gap: 8px; padding: 2px 0; font-size: 11px; color: var(--color-fg-muted); text-align: left; }
+.dp-txl .dp-txv { text-align: right; color: var(--color-fg); }
+.dp-txl .dp-txn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-hh { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin: 1.75rem 0 10px; }
+.dp-hcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.dp-hcards .mk-big { font-size: 18px; }
+.dp-hcards .mk-note { font-size: 11px; }
+.dp-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.dp-chip { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: rgba(29,158,117,.16); color: var(--color-ok); }
+.dp-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dp-calh { font-size: 11px; color: var(--color-fg-muted); text-align: center; text-transform: uppercase; }
+.dp-dia { border: 1px solid var(--color-border-line); border-radius: 8px; padding: 4px; min-width: 0; }
+.dp-diah { display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; margin-bottom: 3px; padding: 0 2px; }
+.dp-diah .mk-mute { font-weight: 400; font-size: 11px; }
+.hz { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; padding: 1px 6px; border-radius: 5px; margin-bottom: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.hz0 { background: rgba(198,40,40,.07); color: var(--color-bad); }
+.hz1 { background: rgba(29,158,117,.16); color: var(--color-fg); }
+.hz2 { background: rgba(29,158,117,.42); color: var(--color-fg); }
+.hz3 { background: #0F6E56; color: #E1F5EE; }
+.hzf { background: transparent; color: var(--color-fg-muted); border: 1px dashed var(--color-border-line); }
+.dp-sem { display: grid; grid-template-columns: 40px repeat(7, minmax(0, 1fr)); gap: 3px; align-items: center; }
+.dp-sem .hz { margin: 0; }
+.dp-semh { font-size: 11px; color: var(--color-fg-muted); }
+@media (max-width: 900px) { .dp-cards, .dp-hcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dp-cal { min-width: 760px; } #tela-desp [data-draw="dpHeat"] { overflow-x: auto; } }
