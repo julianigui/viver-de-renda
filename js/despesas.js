@@ -74,10 +74,10 @@
     const primeiroWd = new Date(ys, ms - 1, 1).getDay();
     const dias = []; for (let d = 1; d <= dmax; d++) {
       const rs = hMes.filter((r) => Number(r.data.slice(0, 2)) === d);
-      dias.push({ d, futuro: d > ultDia, n: rs.length, v: soma(rs), h: horas.map((h) => { const x = rs.filter((r) => r.hb.h === h); return { n: x.length, v: soma(x) }; }) });
+      dias.push({ d, futuro: d > ultDia, n: rs.length, v: soma(rs), h: horas.map((h) => { const x = rs.filter((r) => r.hb.h === h); return { n: x.length, v: soma(x), tx: x }; }) });
     }
     const hPer = comHora(todas.filter((r) => jan.includes(r.mes)));
-    const semana = DIAS.map((_, w) => horas.map((h) => { const x = hPer.filter((r) => r.hb.wd === w && r.hb.h === h); return { n: x.length, v: soma(x) }; }));
+    const semana = DIAS.map((_, w) => horas.map((h) => { const x = hPer.filter((r) => r.hb.wd === w && r.hb.h === h); return { n: x.length, v: soma(x), tx: x }; }));
     const porHora = {}; hPer.forEach((r) => { const k = r.hb.h; porHora[k] = porHora[k] || { n: 0, v: 0 }; porHora[k].n += 1; porHora[k].v += r.v; });
     const porDia = DIAS.map((_, w) => soma(hPer.filter((r) => r.hb.wd === w)));
 
@@ -242,6 +242,30 @@
     el.append(c1, c2, c3);
   });
 
+  // clique numa célula do mapa abre a lista das transações daquele horário (como no painel do WhatsApp)
+  let heatAberto = null;
+  const DIAS_LONGO = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const celula = (c, max, futuro, med, chave, rotulo) => {
+    const b = E('button', cls(c, max, futuro, med) + (heatAberto && heatAberto.chave === chave ? ' hz-on' : '')); b.type = 'button';
+    if (futuro || !c.n) { b.disabled = true; return b; }
+    b.title = rotulo + ': ' + c.n + ' transação(ões), ' + brl(c.v) + ' — clique para ver';
+    b.addEventListener('click', () => { heatAberto = heatAberto && heatAberto.chave === chave ? null : { chave, rotulo, tx: c.tx }; dash.redesenhar(); });
+    return b;
+  };
+  const painelHeat = () => {
+    const a = heatAberto; const box = E('div', 'dp-hpainel');
+    const tot = a.tx.reduce((s, x) => s + x.v, 0);
+    const cab = E('div', 'dp-hcab'); cab.append(E('b', '', a.rotulo), E('span', 'mk-mute', a.tx.length + ' transação(ões) · ' + brl(tot)));
+    const fechar = E('button', 'mk-pill', 'Fechar'); fechar.type = 'button'; fechar.addEventListener('click', () => { heatAberto = null; dash.redesenhar(); }); cab.append(fechar);
+    box.append(cab);
+    [...a.tx].sort((x, y) => (x.iso + x.hb.hm).localeCompare(y.iso + y.hb.hm)).forEach((x) => {
+      const l = E('div', 'dp-txl dp-hl');
+      l.append(E('span', 'dp-txd', x.data.slice(0, 5) + ' ' + DIAS[x.hb.wd] + ' ' + x.hb.hm), E('span', 'dp-txf', FORMAS[x.forma]), E('span', 'dp-txn', x.desc + ' · ' + x.cat + ' · ' + x.origem), E('span', 'dp-txv', 'R$ ' + n1.format(x.v).replace(/,0$/, '')));
+      box.append(l);
+    });
+    return box;
+  };
+
   dash.draw('dpHeat', (el) => {
     const { d, r } = pegar(); if (!r) { estado(el, d); return; }
     const p = dash.params(); const med = p.dmed || 'n';
@@ -254,21 +278,27 @@
       r.dias.forEach((x) => {
         const c = E('div', 'dp-dia' + (x.futuro ? ' fut' : ''));
         const h = E('div', 'dp-diah'); h.append(E('span', '', String(x.d)), E('span', 'mk-mute', x.futuro ? '' : (med === 'v' ? brl(x.v) : x.n + ' tr'))); c.append(h);
-        x.h.forEach((cel, i) => { const b = E('div', cls(cel, max, x.futuro, med)); b.append(E('span', '', String(r.horas[i]).padStart(2, '0') + ':00'), E('span', '', x.futuro ? '' : rot(cel, med))); c.append(b); });
+        x.h.forEach((cel, i) => { const hh = String(r.horas[i]).padStart(2, '0'); const b = celula(cel, max, x.futuro, med, 'cal:' + r.sel + ':' + x.d + ':' + r.horas[i], x.d + '/' + r.sel.slice(5) + ' (' + DIAS[(r.primeiroWd + x.d - 1) % 7] + ') às ' + hh + 'h'); b.append(E('span', '', String(r.horas[i]).padStart(2, '0') + ':00'), E('span', '', x.futuro ? '' : rot(cel, med))); c.append(b); });
         g.append(c);
+        const pos = r.primeiroWd + x.d - 1; const fimSemana = pos % 7 === 6 || x.d === r.dias.length;
+        if (fimSemana && heatAberto && heatAberto.chave.startsWith('cal:' + r.sel + ':')) {
+          const dA = Number(heatAberto.chave.split(':')[2]); const posA = r.primeiroWd + dA - 1;
+          if (Math.floor(posA / 7) === Math.floor(pos / 7)) g.append(painelHeat());
+        }
       });
       el.append(g);
-      el.append(E('div', 'mk-foot', 'Calendário de ' + mesLongo(r.sel) + ' (mês escolhido no seletor). Cor mais forte = mais ' + (med === 'v' ? 'dinheiro' : 'transações') + ' naquela hora; vermelho claro = nenhuma; cinza = ainda não chegou.'));
+      el.append(E('div', 'mk-foot', 'Calendário de ' + mesLongo(r.sel) + ' (mês escolhido no seletor). Clique num horário para ver as transações. Cor mais forte = mais ' + (med === 'v' ? 'dinheiro' : 'transações') + ' naquela hora; vermelho claro = nenhuma; cinza = ainda não chegou.'));
     } else {
       const max = Math.max(1, ...r.semana.flat().map((c) => (med === 'v' ? c.v : c.n)));
       const g = E('div', 'dp-sem'); g.append(E('div'));
       DIAS.forEach((w) => g.append(E('div', 'dp-calh', w)));
       r.horas.forEach((h, j) => {
         g.append(E('div', 'dp-semh', String(h).padStart(2, '0') + 'h'));
-        r.semana.forEach((col) => { const b = E('div', cls(col[j], max, false, med)); b.style.justifyContent = 'center'; b.append(E('span', '', rot(col[j], med))); g.append(b); });
+        r.semana.forEach((col, w) => { const b = celula(col[j], max, false, med, 'sem:' + r.jan.join(',') + ':' + w + ':' + h, DIAS_LONGO[w] + ' às ' + String(h).padStart(2, '0') + 'h (' + r.jan.map(mesTxt).join(', ') + ')'); b.style.justifyContent = 'center'; b.append(E('span', '', rot(col[j], med))); g.append(b); });
+        if (heatAberto && heatAberto.chave.startsWith('sem:' + r.jan.join(',') + ':') && Number(heatAberto.chave.split(':').pop()) === h) g.append(painelHeat());
       });
       el.append(g);
-      el.append(E('div', 'mk-foot', 'Semana típica: soma de todas as segundas, terças etc. dos meses do período escolhido (' + r.jan.map(mesTxt).join(', ') + '), ignorando o dia do mês.'));
+      el.append(E('div', 'mk-foot', 'Semana típica: soma de todas as segundas, terças etc. dos meses do período escolhido (' + r.jan.map(mesTxt).join(', ') + '), ignorando o dia do mês. Clique num horário para ver as transações.'));
     }
   });
 
