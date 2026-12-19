@@ -285,22 +285,41 @@ dash.calc('div_resumo', { inputs: ['dividendos', 'lancamentos', 'ponte'], fn: (d
   return [{ rotulo, per_total: soma(rows.filter((r) => mesPer.includes(r.mes))), n_pag: rows.filter((r) => mesPer.includes(r.mes)).length, doze_total, media12: doze_total / 12, patrimonio: patMo || null, mo, doze_brl: no12.reduce((s, r) => s + (r.brl || 0), 0), gasto_medio: pn.gasto_medio || null, tipos, quem, por_mes, ativos, mapa, mes12, m3_txt: m3.length ? txt(m3[0]) + ' a ' + txt(m3[m3.length - 1]) : '', pend, completos_ate: completos.length ? txt(completos[completos.length - 1]) : '' }];
 }});
 
-dash.calc('cards', { inputs: ['lancamentos', 'fluxo', 'dividendos', 'inflacao'], fn: (lanc, fluxo, div, inflacao) => {
+dash.calc('cards', { inputs: ['lancamentos', 'fluxo', 'dividendos', 'inflacao', 'posicoes'], fn: (lanc, fluxo, div, inflacao, posicoes) => {
   const p = dash.params(); const sel = p.mes || window.vrMesAtual(); const per = p.periodo || 'mes';
   const carts = window.vrCarts();
   const ant = (m, k) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 - k, 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
   const fimMes = (m) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm, 0)); return String(d.getUTCDate()).padStart(2, '0') + '/' + String(mm).padStart(2, '0'); };
   const lc = lanc.filter((r) => carts.some((c) => (c === 'Casal' ? r.casal === 'Sim' : r.titular === c)));
   const jan = window.vrMeses(sel, per); const ini = ant(jan[0], 1);
-  const saldos = (m) => { const u = {}; lc.forEach((r) => { if (r.mes <= m && r.mes >= ant(m, 3) && (!u[r.id] || r.mes > u[r.id].mes)) u[r.id] = r; }); return Object.values(u); };
   const okT = (t) => carts.some((c) => (c === 'Casal' ? t !== 'Beatriz' : t === c));
+  const PREF = { G: 'Gui', R: 'Roberta', B: 'Beatriz' };
+  // mês corrente (ainda sem extrato/lançamento): usa as posições estimadas pela rotina diária
+  const semLanc = (m) => !lanc.some((r) => r.mes === m);
+  const saldos = (m) => {
+    const u = {}; lc.forEach((r) => { if (r.mes <= m && r.mes >= ant(m, 3) && (!u[r.id] || r.mes > u[r.id].mes)) u[r.id] = r; });
+    if (semLanc(m)) {
+      const por = {}; posicoes.filter((q) => q.mes === m && PREF[q.id.charAt(0)] && okT(PREF[q.id.charAt(0)])).forEach((q) => { const id = q.id === 'G-IMIA-OUTRAS' ? 'G-IMIA-LSJ' : q.id; (por[id] = por[id] || { id, moeda: q.moeda, v: 0 }).v += q.valor || 0; });
+      const donos = new Set(Object.keys(por).map((id) => id.charAt(0)));
+      Object.keys(u).forEach((id) => { if (donos.has(id.charAt(0)) && !por[id]) delete u[id]; }); // ativo que saiu da carteira (ex.: FII liquidado)
+      Object.values(por).forEach((q) => { u[q.id] = Object.assign({}, u[q.id] || { id: q.id, moeda: q.moeda, titular: PREF[q.id.charAt(0)] }, { mes: m, saldo_final: q.v, estimativa: true }); });
+    }
+    return Object.values(u);
+  };
+  // saques do mês corrente: vêm dos resgates na conta corrente (ainda sem lançamento do extrato)
+  const movFluxo = (m) => {
+    if (!semLanc(m)) return [];
+    const g = {}; window.vrFx(fluxo, 'conta').filter((r) => r.mes === m && (r.tipo === 'Resgate investimento' || r.tipo === 'Aplicação')).forEach((r) => { const k = r.data + '|' + r.categoria; g[k] = (g[k] || 0) - r.valor; });
+    return Object.values(g).map((v) => ({ v, ext: false })).filter((x) => Math.abs(x.v) >= 1);
+  };
   const dv = div.filter((r) => okT(r.titular) && jan.includes(r.mes));
   const soma = (xs) => xs.reduce((s, x) => s + x.v, 0);
   const secao = (moeda) => {
     const pat = (m) => saldos(m).filter((r) => r.moeda === moeda).reduce((s, r) => s + r.saldo_final, 0);
     const est = (m) => saldos(m).some((r) => r.moeda === moeda && (r.mes !== m || r.estimativa) && r.saldo_final > 0);
     const a = pat(ini), b = pat(sel);
-    const liq = lc.filter((r) => jan.includes(r.mes) && r.moeda === moeda).map((r) => ({ v: (r.aportes || 0) - (r.resgates || 0), ext: !!window.VR_ORIGEM[r.id + '|' + r.mes] })).filter((x) => Math.abs(x.v) >= 1);
+    const liq = lc.filter((r) => jan.includes(r.mes) && r.moeda === moeda).map((r) => ({ v: (r.aportes || 0) - (r.resgates || 0), ext: !!window.VR_ORIGEM[r.id + '|' + r.mes] })).filter((x) => Math.abs(x.v) >= 1)
+    if (moeda === 'BRL') jan.forEach((m) => liq.push(...movFluxo(m)));
     const neg = -soma(liq.filter((x) => x.v < 0));
     const ext = soma(liq.filter((x) => x.v > 0 && x.ext));
     const outras = soma(liq.filter((x) => x.v > 0 && !x.ext));
@@ -327,5 +346,6 @@ dash.calc('cards', { inputs: ['lancamentos', 'fluxo', 'dividendos', 'inflacao'],
   const fx_txt = fx_n === 0 ? '' : fx_n === 1 ? tM(mesesFx[0]) : tM(mesesFx[0]) + ' a ' + tM(mesesFx[fx_n - 1]);
   const ptx = (m) => { const xs = inflacao.filter((r) => r.ptax && r.mes <= m).sort((a, b) => (a.mes < b.mes ? -1 : 1)); return xs.length ? xs[xs.length - 1].ptax : null; };
   const p0 = ptx(ini), p1 = ptx(sel);
-  return [{ ini_data: fimMes(ini), fim_data: fimMes(sel), brl, usd, desp, prov_total, fx_n, fx_parcial, fx_txt, fx_total: jan.length, cob: desp > 0 ? prov_total / desp : null, p0, p1, ppct: p0 && p1 ? p1 / p0 - 1 : null }];
+  const hoje = new Date(); const dHoje = String(hoje.getDate()).padStart(2, '0') + '/' + String(hoje.getMonth() + 1).padStart(2, '0');
+  return [{ ini_data: fimMes(ini), fim_data: sel === window.vrMesAtual() ? dHoje : fimMes(sel), brl, usd, desp, prov_total, fx_n, fx_parcial, fx_txt, fx_total: jan.length, cob: desp > 0 ? prov_total / desp : null, p0, p1, ppct: p0 && p1 ? p1 / p0 - 1 : null }];
 }});
