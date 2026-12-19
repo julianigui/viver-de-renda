@@ -5,3 +5,5 @@
 - Tabela `inv_cat_manual (fornecedor, categoria, alterado_por, alterado_em, linhas)`: escolhas feitas no painel.
 - `inv_recategorizar(fornecedores[], categoria)`: chamada pelo lápis; só quem passa em `inv_autorizado()`; muda a categoria das despesas (conta tipo Despesa; cartão com valor > 0 e fora Estorno) e grava a escolha.
 - Gatilhos `inv_fluxo_cat_manual` e `inv_cartao_cat_manual` (before insert): lançamento novo de fornecedor editado entra com a categoria escolhida.
+- Subgrupo: `inv_cartao.item` (novo) e `inv_cat_manual.item`; `inv_recategorizar(fornecedores[], categoria, item)` grava categoria e subgrupo; gatilhos aplicam os dois nos lançamentos novos. Item vazio = mostra o nome do fornecedor.
+- Lançamentos da conta sem subgrupo foram completados pela regra de `inv_regras` que os classificou (ex.: Olivia → Diarista/funcionários).

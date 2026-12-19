@@ -79,7 +79,7 @@ window.VDR = (function () {
       .filter((r) => r.patrimonio || r.aportes_ret);
     const inflacao = idx.map((r) => ({ mes: ym(r.mes), ipca: n(r.ipca), cpi: n(r.cpi), ptax: n(r.ptax) }));
     const fluxo = flx.map((r) => ({ mes: ym(r.mes), data: br(r.data), conta: r.conta, descricao: r.descricao, valor: n(r.valor) || 0, forma: r.forma || '', tipo: r.tipo || '', categoria: r.categoria || '', item: r.item || '', hora: r.hora || null, forn: r.fornecedor || '' }));
-    const cartao = crt.map((r) => ({ fatura: ym(r.fatura), data: br(r.data), cartao: r.cartao, descricao: r.descricao, valor: n(r.valor) || 0, parcela: r.parcela || '', categoria: r.categoria || 'Sem categoria', hora: r.hora || null, forn: r.fornecedor || '' }));
+    const cartao = crt.map((r) => ({ fatura: ym(r.fatura), data: br(r.data), cartao: r.cartao, descricao: r.descricao, valor: n(r.valor) || 0, parcela: r.parcela || '', categoria: r.categoria || 'Sem categoria', hora: r.hora || null, forn: r.fornecedor || '', item: r.item || '' }));
     const orc = cfgs.find((r) => r.chave === 'orcamento_mensal');
     const orcamento = [{ orcamento_mensal: orc ? Number(orc.valor) : null }];
     const posicoes = pos.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, ativo: r.ativo, classe: r.classe || '', moeda: r.moeda || '', valor: n(r.valor) }));

@@ -180,3 +180,4 @@ select.dash-select { font: inherit; font-size: 13px; padding: 6px 10px; border-r
 .dp-edin { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--color-border-line); background: var(--color-bg); color: var(--color-fg); width: 180px; }
 .dp-edmsg { color: var(--color-bad); }
 .dp-aviso { font-size: 12px; padding: 8px 12px; border-radius: 8px; background: rgba(46,125,50,.1); color: var(--color-ok); margin: 6px 0 8px; }
+.dp-edl { display: inline-flex; gap: 6px; align-items: center; color: var(--color-fg-muted); }
