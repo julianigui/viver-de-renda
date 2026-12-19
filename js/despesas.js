@@ -25,8 +25,8 @@
 
   window.vrDespRows = function (fluxo, cartao) {
     const out = [];
-    fluxo.filter((r) => r.tipo === 'Despesa').forEach((r) => out.push({ mes: r.mes, data: r.data, iso: dIso(r.data), quem: window.vrDono(r.conta), forma: formaConta(r.forma), cat: r.categoria || 'Outros', item: r.item || normDesc(r.descricao), desc: r.descricao, v: -r.valor, hora: r.hora || null, origem: r.conta }));
-    cartao.forEach((r) => { const iso = dIso(r.data); out.push({ mes: iso.slice(0, 7), data: r.data, iso, quem: window.vrDono(r.cartao), forma: 'cartao', cat: r.categoria || 'Sem categoria', item: normDesc(r.descricao), desc: r.descricao + (r.parcela ? ' (' + r.parcela + ')' : ''), v: r.valor, hora: r.hora || null, origem: 'Cartão ' + r.cartao }); });
+    fluxo.filter((r) => r.tipo === 'Despesa').forEach((r) => out.push({ mes: r.mes, data: r.data, iso: dIso(r.data), quem: window.vrDono(r.conta), forma: formaConta(r.forma), cat: r.categoria || 'Outros', forn: r.forn || normDesc(r.descricao), item: r.item || r.forn || normDesc(r.descricao), desc: r.descricao, v: -r.valor, hora: r.hora || null, origem: r.conta }));
+    cartao.forEach((r) => { const iso = dIso(r.data); out.push({ mes: iso.slice(0, 7), data: r.data, iso, quem: window.vrDono(r.cartao), forma: 'cartao', cat: r.categoria || 'Sem categoria', forn: r.forn || normDesc(r.descricao), item: r.forn || normDesc(r.descricao), desc: r.descricao + (r.parcela ? ' (' + r.parcela + ')' : ''), v: r.valor, hora: r.hora || null, origem: 'Cartão ' + r.cartao }); });
     return out;
   };
 
@@ -48,7 +48,7 @@
     naJanela.forEach((r) => { (cats[r.cat] = cats[r.cat] || []).push(r); });
     const grade = Object.entries(cats).map(([cat, rs]) => {
       const its = {}; rs.forEach((r) => { (its[r.item] = its[r.item] || []).push(r); });
-      const itens = Object.entries(its).map(([item, xs]) => ({ item, vals: porMes(xs), tot: soma(xs), tx: xs.slice().sort((a, b) => (b.iso + (b.hora || '')).localeCompare(a.iso + (a.hora || ''))) })).sort((a, b) => b.tot - a.tot);
+      const itens = Object.entries(its).map(([item, xs]) => ({ item, forns: [...new Set(xs.map((x) => x.forn))], vals: porMes(xs), tot: soma(xs), tx: xs.slice().sort((a, b) => (b.iso + (b.hora || '')).localeCompare(a.iso + (a.hora || ''))) })).sort((a, b) => b.tot - a.tot);
       return { cat, vals: porMes(rs), tot: soma(rs), itens };
     }).sort((a, b) => b.tot - a.tot);
     const totais = porMes(naJanela);
@@ -81,8 +81,9 @@
     const porHora = {}; hPer.forEach((r) => { const k = r.hb.h; porHora[k] = porHora[k] || { n: 0, v: 0 }; porHora[k].n += 1; porHora[k].v += r.v; });
     const porDia = DIAS.map((_, w) => soma(hPer.filter((r) => r.hb.wd === w)));
 
+    const todasCats = [...new Set(window.vrDespRows(fluxo, cartao).map((r) => r.cat))].filter((c) => c && c !== 'Estorno').sort((a, b) => a.localeCompare(b, 'pt-BR'));
     return [{
-      sel, per, forma, cols, jan, atual, grade, totais, totPer, medPer: totPer / jan.length,
+      todasCats, sel, per, forma, cols, jan, atual, grade, totais, totPer, medPer: totPer / jan.length,
       mesSel: totMes(sel), mesAnt: totMes(ant), ant, proj, diaHoje, med12: doze.length ? doze.reduce((a, b) => a + b, 0) / doze.length : null, n12: doze.length,
       ultData, vazio: !todas.length, soBeatriz: carts.length === 1 && carts[0] === 'Beatriz',
       horas, dias, primeiroWd, semana, porHora, porDia,
@@ -102,6 +103,34 @@
   const pegar = () => { const d = dash.data('despesas'); return { d, r: d.status === 'ok' && d.data ? d.data[0] : null }; };
   const estado = (el, d) => { el.replaceChildren(E('div', 'mk-sub', d.status === 'loading' ? 'Carregando…' : d.status === 'error' ? 'Erro: ' + d.error : '—')); };
   const abertos = new Set();
+  let editando = null, salvando = false, erroEd = '';
+  async function salvarCat(forns, cat, n) {
+    salvando = true; erroEd = ''; dash.redesenhar();
+    try {
+      const { data, error } = await window.VDR.sb.rpc('inv_recategorizar', { fornecedores: forns, categoria: cat });
+      if (error) throw error;
+      const dados = await window.VDR.carregarTudo();
+      editando = null; salvando = false; dash.carregar(dados);
+      const t = document.getElementById('dp-aviso'); if (t) { t.textContent = 'Categoria alterada para “' + cat + '” em ' + data + ' lançamento(s). Os próximos de ' + forns.join(', ') + ' já entram assim.'; t.hidden = false; }
+    } catch (e) { salvando = false; erroEd = 'Não deu para salvar: ' + (e.message || e); dash.redesenhar(); }
+  }
+  const editor = (it, cats, ncols) => {
+    const tr = E('tr', 'dp-ed'); const td = E('td'); td.colSpan = ncols;
+    const box = E('div', 'dp-edbox');
+    box.append(E('span', '', 'Nova categoria para ' + it.forns.join(', ') + ':'));
+    const sel = E('select', 'dash-select'); cats.forEach((c) => sel.append(new Option(c, c))); sel.append(new Option('+ nova categoria…', '__nova'));
+    const cur = it._cat; if (cats.includes(cur)) sel.value = cur;
+    const inp = E('input', 'dp-edin'); inp.placeholder = 'Nome da categoria'; inp.maxLength = 40; inp.hidden = true;
+    sel.addEventListener('change', () => { inp.hidden = sel.value !== '__nova'; if (!inp.hidden) inp.focus(); });
+    const ok = E('button', 'mk-pill on', salvando ? 'Salvando…' : 'Salvar'); ok.type = 'button'; ok.disabled = salvando;
+    const no = E('button', 'mk-pill', 'Cancelar'); no.type = 'button';
+    const msg = E('span', 'dp-edmsg', erroEd);
+    ok.addEventListener('click', (e) => { e.stopPropagation(); const cat = sel.value === '__nova' ? inp.value.trim() : sel.value; if (!cat) { msg.textContent = 'Escreva o nome da categoria.'; return; } if (cat === cur) { editando = null; dash.redesenhar(); return; } salvarCat(it.forns, cat); });
+    no.addEventListener('click', (e) => { e.stopPropagation(); editando = null; erroEd = ''; dash.redesenhar(); });
+    box.append(sel, inp, ok, no, msg);
+    box.append(E('div', 'mk-sub', 'Muda todos os lançamentos desse fornecedor (de todas as pessoas e meses) e vale para os próximos que chegarem.'));
+    td.append(box); tr.append(td); return tr;
+  };
 
   dash.draw('dpPills', (el) => {
     const p = dash.params(); const carts = window.vrCarts();
@@ -147,7 +176,11 @@
       if (!ac) return;
       c.itens.forEach((it) => {
         const ki = 'i|' + c.cat + '|' + it.item; const ai = abertos.has(ki);
-        tb.append(linha('dp-item', it.item, it.vals, it.tot, 1, () => { ai ? abertos.delete(ki) : abertos.add(ki); redraw(); }, ai));
+        const li = linha('dp-item', it.item, it.vals, it.tot, 1, () => { ai ? abertos.delete(ki) : abertos.add(ki); redraw(); }, ai);
+        const lp = E('button', 'dp-lapis', '✎'); lp.type = 'button'; lp.title = 'Editar categoria de ' + it.forns.join(', '); lp.setAttribute('aria-label', lp.title);
+        lp.addEventListener('click', (e) => { e.stopPropagation(); editando = editando === ki ? null : ki; erroEd = ''; redraw(); });
+        li.firstChild.append(lp); tb.append(li);
+        if (editando === ki) { it._cat = c.cat; tb.append(editor(it, r.todasCats, r.cols.length + 2)); }
         if (!ai) return;
         const tr = E('tr', 'dp-tx'); const td = E('td'); td.colSpan = r.cols.length + 2;
         it.tx.slice(0, 60).forEach((x) => {
