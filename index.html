@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Viver de renda — painel</title>
-<link rel="stylesheet" href="css/painel.css?v=20261219e">
+<link rel="stylesheet" href="css/painel.css?v=20261226a">
 </head>
 <body>
 
@@ -44,6 +44,7 @@
     <button type="button" class="mk-tab on" data-tela="geral">Visão geral</button>
     <button type="button" class="mk-tab" data-tela="div">Dividendos</button>
     <button type="button" class="mk-tab" data-tela="desp">Despesas</button>
+    <button type="button" class="mk-tab" data-tela="graf">Gráficos</button>
     <span class="mk-user"><span id="mk-email"></span> · <button type="button" class="lg-link" id="sair">Sair</button></span>
   </div>
   <div class="mk-top" id="filtros">
@@ -217,16 +218,46 @@
     <div class="dp-hcards" data-draw="dpHeatCards"></div>
     <div data-draw="dpHeat"></div>
   </div>
+  <div id="tela-graf" data-draw="grTela" hidden>
+    <div class="dp-row"><span class="dp-lb">Quem</span>
+      <button type="button" class="mk-pill" data-quem="Casal">Casal</button>
+      <button type="button" class="mk-pill" data-quem="Gui">Guilherme</button>
+      <button type="button" class="mk-pill" data-quem="Roberta">Roberta</button>
+      <button type="button" class="mk-pill" data-quem="Beatriz">Mãe</button>
+    </div>
+    <div class="dp-row" id="gr-sec"><span class="dp-lb">Mostrar</span>
+      <button type="button" class="mk-pill" data-gsec="tudo">Tudo</button>
+      <button type="button" class="mk-pill" data-gsec="patrimonio">Patrimônio</button>
+      <button type="button" class="mk-pill" data-gsec="renda">Renda</button>
+      <button type="button" class="mk-pill" data-gsec="despesas">Despesas</button>
+    </div>
+    <div class="mk-sub" id="gr-aviso" hidden></div>
+    <div id="gr-corpo">
+    <div class="mk-cards" id="gr-cards" style="margin-top: 8px"></div>
+    <div class="gr-g">
+      <section class="mk-box gr-larga" data-s="patrimonio"><div class="mk-h">Evolução do patrimônio</div><div class="mk-sub">R$ milhões, fim de cada mês. Dólar convertido pelo câmbio do mês.</div><div class="gr-lg" id="gr-l1"></div><div class="gr-cv"><canvas id="gr-c1"></canvas></div></section>
+      <section class="mk-box gr-larga" data-s="patrimonio"><div class="mk-h">O que mudou o patrimônio no período</div><div class="mk-sub" id="gr-s2"></div><div class="gr-lg" id="gr-l2"></div><div class="gr-cv"><canvas id="gr-c2"></canvas></div></section>
+      <section class="mk-box" data-s="patrimonio"><div class="mk-h">Rendimento de cada mês</div><div class="mk-sub">R$ mil. Só o ganho dos investimentos, sem aportes nem dólar.</div><div class="gr-cv"><canvas id="gr-c3"></canvas></div></section>
+      <section class="mk-box" data-s="patrimonio"><div class="mk-h">Onde está o dinheiro</div><div class="mk-sub" id="gr-s4"></div><div class="gr-cv"><canvas id="gr-c4"></canvas></div></section>
+      <section class="mk-box gr-larga" data-s="renda"><div class="mk-h">A renda dos investimentos paga as despesas?</div><div class="mk-sub">R$ mil por mês. Renda = dividendos, cupons e juros recebidos.</div><div class="gr-lg" id="gr-l5"></div><div class="gr-cv"><canvas id="gr-c5"></canvas></div><div class="mk-foot" id="gr-n5"></div></section>
+      <section class="mk-box gr-larga" data-s="renda"><div class="mk-h">Do que entrou ao que sobrou em <span class="gr-mes"></span></div><div class="mk-sub">R$ mil. Clique numa categoria para ver a evolução dela.</div><div class="gr-lg" id="gr-l6"></div><div class="gr-cv gr-alta"><canvas id="gr-c6"></canvas></div></section>
+      <section class="mk-box gr-larga" data-s="despesas" id="gr-evol"><div class="mk-h">Evolução das despesas<span id="gr-foco"></span></div><div class="mk-sub" id="gr-s7"></div><div class="gr-lg" id="gr-l7"></div><div class="gr-cv"><canvas id="gr-c7"></canvas></div></section>
+      <section class="mk-box gr-larga" data-s="despesas"><div class="mk-h">Por que <span class="gr-mes"></span> foi diferente dos meses anteriores</div><div class="mk-sub" id="gr-s8"></div><div class="gr-lg" id="gr-l8"></div><div class="gr-cv gr-alta"><canvas id="gr-c8"></canvas></div></section>
+    </div>
+    </div>
+  </div>
   <div class="mk-foot" id="atualizado"></div>
 </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="js/config.js?v=20261219e"></script>
-<script src="js/runtime.js?v=20261219e"></script>
-<script src="js/calculos.js?v=20261219e"></script>
-<script src="js/desenhos.js?v=20261219e"></script>
-<script src="js/despesas.js?v=20261219e"></script>
-<script src="js/inicio.js?v=20261219e"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="js/config.js?v=20261226a"></script>
+<script src="js/runtime.js?v=20261226a"></script>
+<script src="js/calculos.js?v=20261226a"></script>
+<script src="js/desenhos.js?v=20261226a"></script>
+<script src="js/despesas.js?v=20261226a"></script>
+<script src="js/graficos.js?v=20261226a"></script>
+<script src="js/inicio.js?v=20261226a"></script>
 </body>
 </html>

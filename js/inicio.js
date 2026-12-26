@@ -8,7 +8,8 @@
   // abas
   const marcarAba = (t) => {
     document.querySelectorAll('.mk-tab').forEach((b) => b.classList.toggle('on', b.dataset.tela === t));
-    $('tela-geral').hidden = t !== 'geral'; $('tela-div').hidden = t !== 'div'; $('tela-desp').hidden = t !== 'desp';
+    $('tela-geral').hidden = t !== 'geral'; $('tela-div').hidden = t !== 'div'; $('tela-desp').hidden = t !== 'desp'; $('tela-graf').hidden = t !== 'graf';
+    if (t === 'graf') dash.redesenhar(); // os gráficos só são desenhados com a aba aberta
   };
   document.querySelectorAll('.mk-tab').forEach((b) => b.addEventListener('click', () => marcarAba(b.dataset.tela)));
   // período

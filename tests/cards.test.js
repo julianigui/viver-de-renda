@@ -12,7 +12,7 @@ const doc = { querySelectorAll: () => [], getElementById: () => null, addEventLi
 const carregar = (f) => new Function('window', 'document', 'localStorage', 'console', 'self', 'globalThis', 'with (window) {' + lerArq(dir + f) + '\n}')(win, doc, ls, { log() {}, error() {}, warn() {} }, win, win);
 win.window = win; win.document = doc;
 win.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: {} }), onAuthStateChange: () => {} }, from: () => ({}) }) };
-['config.js', 'runtime.js', 'calculos.js', 'despesas.js'].forEach((f) => { try { carregar(f); } catch (e) { log('ERRO ao carregar ' + f + ': ' + e); throw e; } });
+['config.js', 'runtime.js', 'calculos.js', 'despesas.js', 'graficos.js'].forEach((f) => { try { carregar(f); } catch (e) { log('ERRO ao carregar ' + f + ': ' + e); throw e; } });
 
 let falhas = 0;
 const confere = (nome, ok, extra) => { log((ok ? 'ok     ' : 'FALHOU ') + nome + (ok ? '' : ' -> ' + extra)); if (!ok) falhas++; };
@@ -81,6 +81,37 @@ dash.setParams({ dforma: 'todas', carteira: 'Roberta' }); dp = dash.data('despes
 confere('filtro Roberta (boleto 500 − estorno 50 = 450)', dp.status === 'ok' && perto(dp.data[0].mesSel, 450), dp.status === 'ok' && dp.data[0].mesSel);
 dash.setParams({ carteira: 'Beatriz' }); dp = dash.data('despesas');
 confere('Beatriz sem dados mostra aviso', dp.status === 'ok' && dp.data[0].vazio && dp.data[0].soBeatriz, '');
+
+// ---------- aba Gráficos ----------
+const R = (mes, moeda, patrimonio, ganho, aportes_ret, carteira) => ({ mes, moeda, patrimonio, ganho, aportes_ret, renda_real: 0, carteira: carteira || 'Gui' });
+const LG = (mes, id, moeda, saldo, classe) => Object.assign(L(id, saldo), { mes, moeda, classe });
+const muitas = (mes, v) => Array.from({ length: 20 }, (_, i) => CX(String(i + 1).padStart(2, '0') + '/' + mes.slice(5) + '/' + mes.slice(0, 4), v, 'Casa'));
+dash.carregar({
+  inflacao: dados.inflacao, orcamento: dados.orcamento,
+  resumo: [R('2026-10', 'USD', 1000000, 0, 0), R('2026-11', 'USD', 1200000, 50000, 100000), R('2026-11', 'BRL', 300000, 0, 0), R('2026-12', 'BRL', 310000, 10000, 0)],
+  lancamentos: [LG('2026-10', 'U', 'USD', 190000, 'Offshore RF'), LG('2026-11', 'U', 'USD', 200000, 'Offshore RF'), LG('2026-11', 'B', 'BRL', 300000, 'FII'), LG('2026-12', 'B', 'BRL', 310000, 'FII')],
+  posicoes: [{ mes: '2026-11', id: 'U', classe: 'Caixa', moeda: 'USD', valor: 50000 }, { mes: '2026-11', id: 'U', classe: 'Renda fixa', moeda: 'USD', valor: 150000 }],
+  dividendos: [Object.assign(D('07/11/2026', 600), { mes: '2026-11' }), D('07/12/2026', 100)],
+  fluxo: [FX('05/11/2026', 2000, 'PIX', 'Receita trabalho'), FX('06/11/2026', 600, 'PIX', 'Proventos FII'), FX('07/11/2026', -200, 'PIX', 'Educação'), FX('07/08/2026', -999, 'PIX', 'Educação'), Object.assign(FX('08/11/2026', -5000, 'BOLETO', 'x'), { tipo: 'Fatura cartão' })],
+  cartao: [...muitas('2026-10', 100), ...muitas('2026-11', 50)],
+});
+dash.setParams({ carteira: 'Casal', mes: hojeMes, periodo: 'mes' });
+let gr = dash.data('graficos');
+confere('graficos calcula sem erro', gr.status === 'ok', JSON.stringify(gr.error));
+if (gr.status === 'ok') {
+  const x = gr.data[0], b = x.pat.ponte;
+  confere('mês com extrato só de parte das contas não vale: usa novembro', x.pat.fim === '2026-11', x.pat.fim);
+  confere('ponte fecha: 1,0 mi + 300 mil novas + 100 mil aportes + 50 mil ganho + 50 mil dólar = 1,5 mi', perto(b.ini, 1000000) && perto(b.novas, 300000) && perto(b.mov, 100000) && perto(b.gan, 50000) && perto(b.cambio, 50000) && perto(b.fim, 1500000), JSON.stringify(b));
+  const al = Object.fromEntries(x.pat.aloc);
+  confere('alocação usa posições em dólar e a classe do extrato quando não há posição', perto(al['Caixa (US$)'], 275000) && perto(al['Renda fixa (US$)'], 825000) && perto(al['FII (R$)'], 300000), JSON.stringify(al));
+  confere('despesas começam no 1º mês com cartão completo', x.desde === '2026-10' && x.cols[0] === '2026-10', x.desde + ' ' + x.cols);
+  confere('despesas de novembro = 1.200, sem a fatura paga', perto(x.tot['2026-11'], 1200), x.tot['2026-11']);
+  confere('proventos não contam duas vezes (receita 2.000, renda 600)', perto(x.receita['2026-11'], 2000) && perto(x.renda['2026-11'], 600), x.receita['2026-11'] + ' ' + x.renda['2026-11']);
+  confere('mês em andamento: cartões usam o último mês fechado (nov)', x.fechados.join() === '2026-11', x.fechados);
+  confere('avisa que falta a renda em dólar de dezembro', x.semUsd.join() === '2026-12', x.semUsd);
+}
+dash.setParams({ carteira: 'Beatriz' }); gr = dash.data('graficos');
+confere('graficos sem dados da pessoa não quebra', gr.status === 'ok' && gr.data[0].pat === null && !gr.data[0].cols.length, JSON.stringify(gr));
 
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');

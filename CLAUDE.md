@@ -16,6 +16,8 @@ Só pare para perguntar se a decisão não puder ser desfeita (apagar dados, mex
   - `js/runtime.js` — mini "dash" (calc/draw/params) e leitura das tabelas `inv_*`.
   - `js/calculos.js` — cálculos (ponte do patrimônio, caixa, cartões, dividendos).
   - `js/desenhos.js` — desenho de cada quadro.
+  - `js/despesas.js` — aba Despesas (cálculo e desenho).
+  - `js/graficos.js` — aba Gráficos (cálculo `graficos` e desenho com Chart.js).
   - `js/inicio.js` — login (Supabase Auth por senha), filtros e abas.
 - Banco: Supabase, projeto `kszksajtuyvdvncdhevm` (use o conector Supabase / `execute_sql`; o shell não alcança supabase.co).
   - Tabelas `inv_*` (ver `db/schema.sql`). Leitura só para e-mails em `inv_acesso`; escrita só pelo servidor (conector).
