@@ -6,7 +6,6 @@
   const antes = (m, k) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 - (k || 1), 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
   const soma = (xs) => xs.reduce((a, b) => a + b, 0);
   const DEMAIS = 'Demais categorias';
-  const MIN_COMPRAS = 20; // menos compras que isso no mês = cartão ainda não carregado
 
   const CLASSE = (c) => (/caixa|money market/i.test(c) ? 'Caixa' : /balanceado/i.test(c) ? 'Balanceado' : /rf|renda fixa|time deposit/i.test(c) ? 'Renda fixa' : c || 'Outros');
 
@@ -59,14 +58,10 @@
     // ----- despesas e renda -----
     const desp = window.vrDespRows(fluxo, cartao).filter((r) => ok(r.quem));
     // começa no 1º mês em que todas as pessoas escolhidas têm as compras do cartão carregadas
-    const donos = [...new Set(desp.map((r) => r.quem))];
-    const inicios = donos.map((q) => { const n = {}; desp.forEach((r) => { if (r.quem === q && r.forma === 'cartao') n[r.mes] = (n[r.mes] || 0) + 1; }); return Object.keys(n).filter((m) => n[m] >= MIN_COMPRAS).sort()[0]; }).filter(Boolean);
-    const desde = inicios.length ? inicios.sort().pop() : desp.map((r) => r.mes).sort()[0] || null;
+    const custo = window.vrCusto(fluxo, desp, ok); const desde = custo.desde, caixaMes = custo.caixa;
     const cols = desde ? janela(sel).filter((m) => m >= desde) : [];
     const porCat = {}; const tot = {};
     desp.forEach((r) => { const c = porCat[r.cat] = porCat[r.cat] || {}; c[r.mes] = (c[r.mes] || 0) + r.v; tot[r.mes] = (tot[r.mes] || 0) + r.v; });
-    const caixaMes = {};
-    fluxo.filter((r) => ok(window.vrDono(r.conta)) && (r.tipo === 'Despesa' || r.tipo === 'Fatura cartão')).forEach((r) => { caixaMes[r.mes] = (caixaMes[r.mes] || 0) - r.valor; });
     const renda = {}; dividendos.filter((r) => ok(r.titular)).forEach((r) => { renda[r.mes] = (renda[r.mes] || 0) + r.brl; });
     const receita = {}; fluxo.filter((r) => ok(window.vrDono(r.conta)) && r.tipo === 'Receita' && r.categoria !== 'Proventos FII').forEach((r) => { receita[r.mes] = (receita[r.mes] || 0) + r.valor; });
     const base = desde ? [3, 2, 1].map((k) => antes(sel, k)).filter((m) => m >= desde) : [];
@@ -100,7 +95,7 @@
         const realAA = w.length === 12 ? prod : (w.length >= 3 ? Math.pow(Math.max(0.01, 1 + prod), 12 / w.length) - 1 : prod);
         const pf = S(m, 'patrimonio');
         const w12 = window.vrMeses(m, '12m').filter((x) => x < atual);
-        const dc = w12.map((x) => tot[x] || 0).filter((v) => v > 0);
+        const dc = w12.map((x) => custo.mes[x] || 0).filter((v) => v > 0);
         const dx = w12.map((x) => caixaMes[x] || 0).filter((v) => v > 0);
         const wdComp = dc.length && pf > 0 ? (soma(dc) / dc.length * 12) / pf : null;
         const wdCaixa = dx.length && pf > 0 ? (soma(dx) / dx.length * 12) / pf : null;
@@ -115,7 +110,7 @@
         const real = soma(ms.map((x) => S(x, 'renda_real')));
         const inf = nom - real;
         const mov = soma(ms.map((x) => S(x, 'aportes_ret')));
-        const compArr = ms.map((x) => tot[x] || 0);
+        const compArr = ms.map((x) => custo.mes[x] || 0);
         const caixaArr = ms.map((x) => caixaMes[x] || 0);
         const nComp = compArr.filter((v) => v > 0).length;
         const nCaixa = caixaArr.filter((v) => v > 0).length;
@@ -272,7 +267,7 @@
     const nDesp = gbase === 'caixa' ? ult.nCaixa : ult.nComp;
     const medD = gbase === 'caixa' ? ult.medCaixa : ult.medComp;
     kpiBox.replaceChildren(
-      mkKpi('Ganho real (' + ult.n + 'm até ' + mesTxt(ult.mes) + ')', pctS(ult.realAA), sinal(ult.realRS) + ' acima da inflação', ult.realAA >= 0 ? 'mk-ok' : 'mk-bad'),
+      mkKpi('Ganho real (' + ult.n + 'm até ' + mesTxt(ult.mes) + ')', pctS(ult.realAA), din(Math.abs(ult.realRS)) + (ult.realRS >= 0 ? ' acima' : ' abaixo') + ' da inflação', ult.realAA >= 0 ? 'mk-ok' : 'mk-bad'),
       mkKpi('Taxa de retirada (' + (gbase === 'caixa' ? 'Caixa' : 'Competência') + ')', wdUlt === null ? '—' : f(wdUlt * 100, 1) + '% a.a.', medD ? din(medD) + '/mês (' + nDesp + 'm fechados)' : 'sem despesas fechadas', ''),
       mkKpi('Margem real (Ganho − Retirada)', marg === null ? '—' : (marg >= 0 ? '+' : '−') + f(Math.abs(marg), 1) + ' p.p.', marg === null ? '' : marg >= 0 ? 'Sustentável: patrimônio crescendo real' : 'Atenção: retirada acima do ganho real', marg === null ? '' : marg >= 0 ? 'mk-ok' : 'mk-bad')
     );
@@ -321,7 +316,7 @@
         }
       }
     });
-    notaBox.textContent = 'Meses fechados sem efeito do câmbio (IPCA nos reais, CPI nos dólares). Alterne acima entre Competência (data da compra, aba Despesas) e Caixa (conta + faturas, sem aportes).';
+    notaBox.textContent = 'Meses fechados sem efeito do câmbio (IPCA nos reais, CPI nos dólares). Alterne acima entre Competência (data da compra, aba Despesas) e Caixa (conta + faturas, sem aportes).' + (r.desde ? ' Antes de ' + mesTxt(r.desde) + ' as compras do cartão não estavam completas: a Competência usa a fatura paga.' : '');
   };
 
   // ---------- novo gráfico 2: Para onde foi o rendimento do período? ----------

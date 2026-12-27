@@ -224,5 +224,24 @@ if (at.status === 'ok') {
   confere('ativos_ia separa inflação IPCA (BR) e CPI (US)', Math.abs(at.data[0].ipca12 - 0.004) < 0.0001 && Math.abs(at.data[0].cpi12 - 0.002) < 0.0001, at.data[0].ipca12 + ' / ' + at.data[0].cpi12);
 }
 
+// 8. ativo novo só é comparado com a inflação dos próprios meses; consolidado e dividendos incluem ativo que já saiu; custo de vida usa a fatura antes do cartão completo
+const LM = (id, mes, si, sf, x) => Object.assign(L(id, sf, 0), { mes, si }, x || {});
+const cartao20 = Array.from({ length: 20 }, () => ({ fatura: '2026-11', data: '05/11/2026', cartao: 'Visa Gui', descricao: 'x', valor: 100, parcela: '', categoria: 'Casa' }));
+dash.carregar({
+  resumo: [], orcamento: [{ orcamento_mensal: 1000 }], posicoes: [P('G-ITBR-VELHO', 100000), P('G-ITBR-NOVO', 102000)],
+  inflacao: [{ mes: '2026-10', ptax: 5, ipca: 0.05, cpi: 0 }, { mes: '2026-11', ptax: 5, ipca: 0.01, cpi: 0 }],
+  lancamentos: [LM('G-ITBR-VELHO', '2026-10', 100000, 100000), LM('G-ITBR-VELHO', '2026-11', 100000, 100000), LM('G-ITBR-SAIU', '2026-10', 100000, 90000), LM('G-ITBR-NOVO', '2026-11', 100000, 102000)],
+  dividendos: [Object.assign(D('15/10/2026', 700), { mes: '2026-10', id: 'G-ITBR-SAIU' })],
+  fluxo: [Object.assign(FX('10/10/2026', -4000, 'PIX', 'Casa'), { mes: '2026-10' }), Object.assign(FX('10/10/2026', -6000, 'DEB', 'x'), { mes: '2026-10', tipo: 'Fatura cartão' }), FX('10/11/2026', -4000, 'PIX', 'Casa')],
+  cartao: cartao20
+});
+dash.setParams({ carteira: 'Gui', mes: hojeMes, periodo: '12m' });
+const a8 = dash.data('ativos_ia').data[0]; const novo = a8.ativos.find((a) => a.id === 'G-ITBR-NOVO');
+confere('ativo de 1 mês: +2% contra 1% de inflação = ganho real positivo', novo.nRets12 === 1 && Math.abs(novo.real12 - (1.02 / 1.01 - 1)) < 1e-9, novo.real12);
+confere('consolidado de out inclui o ativo que saiu (−10 mil ÷ 200 mil = −5%)', Math.abs(a8.cons.BRL.ret[a8.mes12.indexOf('2026-10')] + 0.05) < 1e-9, JSON.stringify(a8.cons.BRL.ret));
+confere('dividendos do bloco incluem o ativo que saiu (700)', perto(a8.cons.BRL.divOrig.reduce((x, y) => x + y, 0), 700), JSON.stringify(a8.cons.BRL.divOrig));
+confere('custo de vida: out pela fatura (10 mil), nov pelas compras (6 mil) = média 8 mil', perto(a8.despCompMes, 8000), a8.despCompMes);
+confere('média de 12 meses da aba Despesas usa a mesma conta (8 mil)', perto(dash.data('despesas').data[0].med12, 8000), dash.data('despesas').data[0].med12);
+
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');

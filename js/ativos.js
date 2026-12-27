@@ -37,6 +37,7 @@
       inflacao.forEach((r) => { infMap[r.mes] = { ipca: r.ipca || 0, cpi: r.cpi || 0, ptax: r.ptax || null }; });
       const ipca12 = comp(mes12.map((m) => (infMap[m] && infMap[m].ipca) || 0));
       const cpi12 = comp(mes12.map((m) => (infMap[m] && infMap[m].cpi) || 0));
+      const infDe = (moeda, ms) => comp(ms.map((m) => (infMap[m] && infMap[m][moeda === 'USD' ? 'cpi' : 'ipca']) || 0));
       const ipcaPer = comp((janRet.length ? janRet : mes12).map((m) => (infMap[m] && infMap[m].ipca) || 0));
       const cpiPer = comp((janRet.length ? janRet : mes12).map((m) => (infMap[m] && infMap[m].cpi) || 0));
 
@@ -53,7 +54,9 @@
         if (r.inst) c.inst = r.inst;
         if (r.classe) c.classe = r.classe;
         c.of[r.mes] = (c.of[r.mes] || 0) + (r.saldo_final || 0);
-        if (!r.sint) {
+        // extrato repetido por estimativa (saldo igual, sem movimento) não é rendimento zero: é mês sem dado
+        const repetido = r.estimativa && r.saldo_final === r.si && !r.aportes && !r.resgates && !r.prov;
+        if (!r.sint && !repetido) {
           const x = c.lm[r.mes] || (c.lm[r.mes] = { g: 0, b: 0, mov: 0 });
           x.g += (r.saldo_final || 0) - (r.si || 0) - (r.aportes || 0) + (r.resgates || 0) + (r.prov || 0);
           x.b += (r.si || 0) + ((r.aportes || 0) - (r.resgates || 0)) / 2;
@@ -95,17 +98,6 @@
         return 0;
       };
 
-      const saldoEm = (c, m) => {
-        if (c.of[m] > 0) return c.of[m];
-        if (c.est[m] > 0) return c.est[m];
-        for (let k = 1; k <= 3; k++) {
-          const mm = antes(m, k);
-          if (c.of[mm] > 0) return c.of[mm];
-          if (c.est[mm] > 0) return c.est[mm];
-        }
-        return 0;
-      };
-
       const rotulo = (c) => {
         const nm = String(c.nome || c.id).split(' (')[0];
         const base = c.inst && nm.indexOf(c.inst) !== 0 ? c.inst + ' · ' + nm : nm;
@@ -132,8 +124,10 @@
         // retorno no período escolhido (Mês / YTD / 3m / 6m / 12m)
         const retsPer = janRet.map((m) => { const x = c.lm[m]; return x && x.b > 0 ? x.g / x.b : null; }).filter((v) => v !== null);
         const nomPer = retsPer.length ? comp(retsPer) : null;
-        const inf12 = c.moeda === 'USD' ? cpi12 : ipca12;
-        const infPer = c.moeda === 'USD' ? cpiPer : ipcaPer;
+        // inflação só dos meses em que o ativo tem extrato (um ativo de 3 meses não pode ser comparado com 12 meses de IPCA)
+        const comRet = (ms) => ms.filter((m) => c.lm[m] && c.lm[m].b > 0);
+        const inf12 = infDe(c.moeda, comRet(mes12));
+        const infPer = infDe(c.moeda, comRet(janRet));
         const real12 = nom12 !== null ? (1 + nom12) / (1 + inf12) - 1 : null;
         const realPer = nomPer !== null ? (1 + nomPer) / (1 + infPer) - 1 : null;
 
@@ -146,10 +140,8 @@
         const divPerOrig = soma(janSel.map((m) => c.divOrig[m] || 0));
         // DY EXCLUSIVO do ativo = dividendos 12m do ativo ÷ saldo do próprio ativo
         const dy12 = saldoOrig > 0 ? div12Orig / saldoOrig : 0;
-        const dyMensal = mesDiv12.map((m, i) => {
-          const sd = saldoEm(c, m) || saldoOrig;
-          return sd > 0 && divM[i] > 0 ? divM[i] / sd : 0;
-        });
+        // há quantos meses (até 12) o ativo está na carteira: com menos de 12, o DY não é anual
+        const nMesDiv = mesDiv12.filter((m) => c.of[m] > 0 || c.est[m] > 0 || c.divOrig[m]).length;
 
         const tipoDiv = div12Orig <= 0 ? 'Acumula na cota' : (/capitaliz/i.test(c.divFonte) || c.moeda === 'USD') ? 'Capitalizado' : 'Cai na conta';
         ativosRaw.push({
@@ -157,9 +149,28 @@
           moeda: c.moeda, tipoDiv, saldoOrig, saldoBRL,
           rets12, nRets12: retsValid12.length, nom12, nom12AA, nomPer, nRetsPer: retsPer.length,
           inf12, infPer, real12, realPer,
-          divM, divMBRL, div12Orig, div12BRL, divPerOrig, dy12, dyMensal
+          divM, divMBRL, div12Orig, div12BRL, divPerOrig, dy12, nMesDiv
         });
       });
+
+      // consolidado mês a mês = ganho somado ÷ base somada, igual ao quadro 7 (inclui ativos que já saíram da carteira)
+      const consolida = (mo) => {
+        const cs = lista.filter((c) => mo === 'TODOS' || c.moeda === mo);
+        const ret = [], inf = [];
+        mes12.forEach((m) => {
+          const fx = (c) => (c.moeda === 'USD' ? ptxA(m) || ptaxAtual : 1);
+          const xs = cs.filter((c) => c.lm[m] && c.lm[m].b > 0); const b = soma(xs.map((c) => c.lm[m].b * fx(c)));
+          ret.push(b > 0 ? soma(xs.map((c) => c.lm[m].g * fx(c))) / b : null);
+          inf.push(b > 0 ? soma(xs.map((c) => c.lm[m].b * fx(c) * infDe(c.moeda, [m]))) / b : 0);
+        });
+        const ok12 = ret.map((v, i) => i).filter((i) => ret[i] !== null); const n = ok12.length;
+        const aa = (v) => (n >= 3 && n < 12 ? Math.pow(Math.max(0.01, 1 + v), 12 / n) - 1 : v);
+        // proventos de todos os ativos do bloco, inclusive os encerrados
+        const divSoma = (k) => mesDivs.map((m) => soma(cs.map((c) => c[k][m] || 0)));
+        return { ret, inf, n, rentAA: n ? aa(comp(ok12.map((i) => ret[i]))) : null, infAA: n ? aa(comp(ok12.map((i) => inf[i]))) : null, divOrig: divSoma('divOrig'), divBRL: divSoma('divBRL') };
+      };
+      const mesDivs = window.vrMeses(sel, '12m');
+      const cons = { TODOS: consolida('TODOS'), BRL: consolida('BRL'), USD: consolida('USD') };
 
       const totalBRL = soma(ativosRaw.map((a) => a.saldoBRL));
       ativosRaw.forEach((a) => { a.peso = totalBRL > 0 ? a.saldoBRL / totalBRL : 0; });
@@ -169,18 +180,17 @@
       const despRows = window.vrDespRows ? window.vrDespRows(fluxo, cartao).filter((r) => ok(r.quem)) : [];
       const refDesp = sel === atual ? antes(sel, 1) : sel;
       const w12Desp = window.vrMeses(refDesp, '12m').filter((m) => m < atual);
-      const compMes = {}; despRows.forEach((r) => { compMes[r.mes] = (compMes[r.mes] || 0) + r.v; });
+      const custo = window.vrCusto ? window.vrCusto(fluxo, despRows, ok) : { mes: {}, caixa: {} }; const compMes = custo.mes, cxMes = custo.caixa;
       const valsComp = w12Desp.map((m) => compMes[m] || 0).filter((v) => v > 0);
       const despCompMes = valsComp.length ? soma(valsComp) / valsComp.length : null;
 
-      const cxMes = {}; fluxo.filter((r) => ok(window.vrDono(r.conta)) && (r.tipo === 'Despesa' || r.tipo === 'Fatura cartão')).forEach((r) => { cxMes[r.mes] = (cxMes[r.mes] || 0) - r.valor; });
       const valsCx = w12Desp.map((m) => cxMes[m] || 0).filter((v) => v > 0);
       const despCaixaMes = valsCx.length ? soma(valsCx) / valsCx.length : null;
 
       const mesDiv12 = window.vrMeses(sel, '12m');
       return [{
         sel, per, fimFechado, ptaxAtual, totalBRL, ativos: ativosRaw,
-        mes12, mesDiv12, nRetPer,
+        mes12, mesDiv12, nRetPer, janRet, cons,
         ipcaM: mes12.map((m) => (infMap[m] && infMap[m].ipca) || 0),
         cpiM: mes12.map((m) => (infMap[m] && infMap[m].cpi) || 0),
         ipca12, cpi12, ipcaPer, cpiPer,
@@ -298,10 +308,9 @@
 
     // taxas anuais (piso e rentabilidade anualizada/12m)
     const pisoAA = (pBR * cfg.pisoBR + pUS * cfg.pisoUS) / 100;
-    const infAA = pBR * r.ipca12 + pUS * r.cpi12;
-    const comRet = ativosFilt.filter((a) => a.nom12AA !== null);
-    const pesoComRet = soma(comRet.map((a) => a.saldoBRL)) || 1;
-    const rentAA = comRet.length ? soma(comRet.map((a) => a.nom12AA * (a.saldoBRL / pesoComRet))) : null;
+    const cs = r.cons[cfg.moeda];
+    const infAA = cs.infAA || 0;
+    const rentAA = cs.rentAA;
     const realAA = rentAA !== null ? (1 + rentAA) / (1 + infAA) - 1 : null;
     const spreadAA = rentAA !== null ? rentAA - pisoAA : null;
     const excAno = spreadAA !== null ? tot * spreadAA : null;
@@ -336,7 +345,7 @@
         'Piso mínimo de proteção (R$ e US$)', 'Média ponderada do piso que você escolheu em R$ e em US$ pelo peso real de cada moeda na carteira. Tudo abaixo desse piso fica reinvestido.',
         Math.round(pBR * 100) + '% × ' + f(cfg.pisoBR, 2) + '% + ' + Math.round(pUS * 100) + '% × ' + f(cfg.pisoUS, 2) + '% = ' + f(pisoAA * 100, 2) + '% a.a.'),
       mk('Rentabilidade (12m, sem câmbio)', fmtPct(rentAA), 'Ganho real acima IPCA/CPI: ' + fmtPct(realAA), rentAA === null ? '' : rentAA >= pisoAA ? 'mk-ok' : rentAA >= infAA ? 'mk-warn' : 'mk-bad',
-        'Rentabilidade ponderada 12m (sem câmbio)', 'Retorno total (valorização + proventos) ponderado pelo saldo dos ativos na moeda original de cada um.',
+        'Rentabilidade ponderada 12m (sem câmbio)', 'Ganho de todos os ativos ÷ saldo investido, mês a mês e composto (mesma conta do quadro 7). Cada ativo na própria moeda, antes de imposto.',
         'Nominal ' + fmtPct(rentAA) + ' vs. Inflação pond. ' + fmtPct(infAA, false) + ' => Real ' + fmtPct(realAA)),
       mk('Excedente acima do piso', fmtPP(spreadAA, 2), excAno === null ? '—' : excAno >= 0 ? fmtBRL(excAno, true) + '/ano acima do piso' : 'Faltam ' + fmtBRL(Math.abs(excAno)) + '/ano p/ piso', spreadAA === null ? '' : spreadAA >= 0 ? 'mk-ok' : 'mk-bad',
         'Excedente acima dos juros/inflação', 'Diferença entre o retorno da carteira e o piso ponderado em R$ e US$. Somente excedente positivo libera saque.',
@@ -360,16 +369,16 @@
     }
 
     const use12 = r.per === '12m';
-    const fatorPer = r.nRetPer / 12;
     const rows = ativosFilt.map((a) => {
       const pisoAA = (a.moeda === 'USD' ? cfg.pisoUS : cfg.pisoBR) / 100;
-      const pisoPer = Math.pow(1 + pisoAA, fatorPer) - 1;
       const nom = use12 ? a.nom12 : a.nomPer;
       const real = use12 ? a.real12 : a.realPer;
       const inf = use12 ? a.inf12 : a.infPer;
-      const pisoUsado = use12 ? pisoAA : pisoPer;
+      // piso proporcional aos meses em que o ativo tem extrato
+      const nMes = use12 ? a.nRets12 : a.nRetsPer;
+      const pisoUsado = Math.pow(1 + pisoAA, nMes / 12) - 1;
       const spread = nom !== null ? nom - pisoUsado : null;
-      return Object.assign({}, a, { nomShow: nom, realShow: real, infShow: inf, pisoAA, pisoUsado, spread });
+      return Object.assign({}, a, { nomShow: nom, realShow: real, infShow: inf, nMes, pisoAA, pisoUsado, spread });
     });
 
     rows.sort((a, b) => {
@@ -380,7 +389,7 @@
       return (na - nb) * sortDir;
     });
 
-    $('at-th-nom').textContent = use12 ? 'Nominal 12m' : 'Nominal (' + (r.per === 'mes' ? 'mês' : r.per === 'ano' ? 'YTD' : r.per) + ')';
+    $('at-th-nom').textContent = use12 ? 'Nominal 12m' : 'Nominal (' + (r.per === 'mes' ? (r.janRet.length ? mesTxt(r.janRet[0]) : 'mês') : r.per === 'ano' ? 'YTD' : r.per) + ')';
 
     tbody.replaceChildren(...rows.map((a) => {
       const tr = E('tr', 'at-row' + (selAssetId === a.id ? ' on' : '') + (hlIds.has(a.id) ? ' hi' : ''));
@@ -398,22 +407,25 @@
       tdSaldo.append(E('div', 'at-nm', fmtOrig(a.saldoOrig, a.moeda)), E('div', 'at-sm', f(a.peso * 100, 1) + '%'));
       setTip(tdSaldo, 'Saldo de ' + a.nome, 'Saldo atual na moeda original e peso sobre o patrimônio consolidado.', fmtOrig(a.saldoOrig, a.moeda) + ' ≈ ' + fmtBRL(a.saldoBRL) + ' (' + f(a.peso * 100, 1) + '%)');
 
-      const tdNom = E('td', 'at-r ' + (a.nomShow === null ? 'mk-mute' : a.nomShow >= 0 ? '' : 'mk-bad'), fmtPct(a.nomShow));
+      const tdNom = E('td', 'at-r ' + (a.nomShow === null ? 'mk-mute' : a.nomShow >= 0 ? '' : 'mk-bad'));
+      tdNom.append(E('div', '', fmtPct(a.nomShow)));
+      const nEsp = use12 ? 12 : r.nRetPer;
+      if (a.nomShow !== null && a.nMes < nEsp) tdNom.append(E('div', 'at-sm', 'em ' + a.nMes + (a.nMes === 1 ? ' mês' : ' meses')));
       setTip(tdNom, 'Rentabilidade nominal (' + a.moeda + ')', 'Retorno composto na moeda original do ativo (Modified Dietz, igual à Seção 7), sem efeito câmbio.', a.nomShow !== null ? 'No período: ' + fmtPct(a.nomShow, true, 2) + (a.nom12 !== null && !use12 ? ' · Em 12m: ' + fmtPct(a.nom12, true, 2) : '') : 'Sem extratos fechados no período.');
 
       const tdReal = E('td', 'at-r ' + (a.realShow === null ? 'mk-mute' : a.realShow >= 0 ? 'mk-ok' : 'mk-bad'), fmtPct(a.realShow));
       setTip(tdReal, 'Ganho real acima da inflação (' + (a.moeda === 'USD' ? 'CPI' : 'IPCA') + ')', 'Desconta a inflação da própria moeda do ativo pela fórmula de Fisher.', a.realShow !== null ? '(1 + ' + fmtPct(a.nomShow, false, 2) + ') ÷ (1 + ' + fmtPct(a.infShow, false, 2) + ') − 1 = ' + fmtPct(a.realShow, true, 2) : 'Sem extratos fechados no período.');
 
       const tdSp = E('td', 'at-r ' + (a.spread === null ? 'mk-mute' : a.spread >= 0 ? 'mk-ok' : 'mk-bad'));
-      tdSp.append(E('div', '', fmtPP(a.spread)), E('div', 'at-sm', 'vs ' + f(a.pisoUsado * 100, 1) + '%'));
+      tdSp.append(E('div', '', fmtPP(a.spread)), E('div', 'at-sm', a.spread === null ? '' : 'vs ' + f(a.pisoUsado * 100, 1) + '%'));
       setTip(tdSp, 'Excesso acima do piso em ' + a.moeda, 'Compara o retorno do ativo contra o piso configurado para ' + a.moeda + ' (proporcional ao período).', a.spread !== null ? fmtPct(a.nomShow, true, 2) + ' − ' + f(a.pisoUsado * 100, 2) + '% = ' + fmtPP(a.spread, 2) : 'Sem extratos fechados no período.');
 
       const tdDiv = E('td', 'at-r');
       tdDiv.append(
-        E('div', 'at-nm', a.div12Orig > 0 ? f(a.dy12 * 100, 2) + '% a.a.' : '—'),
+        E('div', 'at-nm', a.div12Orig > 0 ? f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') : ' a.a.') : '—'),
         E('div', 'at-sm', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) : 'acumula na cota')
       );
-      setTip(tdDiv, 'Dividendos 12m e DY exclusivo do ativo', 'DY calculado EXCLUSIVAMENTE sobre o saldo deste ativo — nunca sobre o patrimônio total geral.', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) + ' ÷ ' + fmtOrig(a.saldoOrig, a.moeda) + ' = ' + f(a.dy12 * 100, 2) + '% a.a.' : 'Sem cupons nos últimos 12m (retorno via cota).');
+      setTip(tdDiv, 'Dividendos 12m e DY exclusivo do ativo', 'DY calculado EXCLUSIVAMENTE sobre o saldo deste ativo — nunca sobre o patrimônio total geral.', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) + ' ÷ ' + fmtOrig(a.saldoOrig, a.moeda) + ' = ' + f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') + ' na carteira' : ' a.a.') : 'Sem cupons nos últimos 12m (retorno via cota).');
 
       let st = 'Sem extrato', stCls = '', stTip = 'Ativo novo ou sem extrato fechado suficiente no período.';
       if (a.spread !== null) {
@@ -450,13 +462,9 @@
       const pBR = soma(ativosFilt.filter((a) => a.moeda === 'BRL').map((a) => a.saldoBRL)) / tot;
       const pUS = 1 - pBR;
       pisoAA = (pBR * cfg.pisoBR + pUS * cfg.pisoUS) / 100;
-      infM = r.mes12.map((_, i) => pBR * r.ipcaM[i] + pUS * r.cpiM[i]);
+      infM = r.cons[cfg.moeda].inf;
       infNome = 'IPCA/CPI pond.';
-      retsM = r.mes12.map((_, i) => {
-        const xs = ativosFilt.filter((a) => a.rets12[i] !== null);
-        const w = soma(xs.map((a) => a.saldoBRL));
-        return w > 0 ? soma(xs.map((a) => a.rets12[i] * a.saldoBRL)) / w : null;
-      });
+      retsM = r.cons[cfg.moeda].ret;
       sub = ativosFilt.length + ' ativos · Piso ponderado: ' + f(pisoAA * 100, 2) + '% a.a. (' + Math.round(pBR * 100) + '% BR · ' + Math.round(pUS * 100) + '% EUA)';
     }
 
@@ -471,11 +479,12 @@
       let a = 1, j = 1, inf = 1;
       for (let i = 0; i < r.mes12.length; i++) {
         if (retsM[i] !== null) a *= (1 + retsM[i]);
-        j *= (1 + pisoM);
-        inf *= (1 + infM[i]);
+        // piso e inflação só andam nos meses com extrato, para comparar períodos iguais
+        if (retsM[i] !== null) { j *= (1 + pisoM); inf *= (1 + infM[i]); }
         sAt.push(retsM.slice(0, i + 1).some((v) => v !== null) ? Math.round((a - 1) * 10000) / 100 : null);
-        sPi.push(Math.round((j - 1) * 10000) / 100);
-        sIn.push(Math.round((inf - 1) * 10000) / 100);
+        const tem = sAt[sAt.length - 1] !== null;
+        sPi.push(tem ? Math.round((j - 1) * 10000) / 100 : null);
+        sIn.push(tem ? Math.round((inf - 1) * 10000) / 100 : null);
       }
     } else {
       for (let i = 0; i < r.mes12.length; i++) {
@@ -550,7 +559,7 @@
       const pag = r.ativos.filter((a) => a.moeda === 'BRL' && a.div12Orig > 0);
       const tod = r.ativos.filter((a) => a.moeda === 'BRL');
       divMoeda = 'BRL';
-      divSeries = r.mesDiv12.map((_, i) => soma(pag.map((a) => a.divM[i])));
+      divSeries = r.cons.BRL.divOrig;
       basePag = soma(pag.map((a) => a.saldoOrig));
       baseBloco = soma(tod.map((a) => a.saldoOrig));
       divDesc = 'Só Real (R$) · ' + pag.length + ' ativo(s) pagadores';
@@ -558,14 +567,14 @@
       const pag = r.ativos.filter((a) => a.moeda === 'USD' && a.div12Orig > 0);
       const tod = r.ativos.filter((a) => a.moeda === 'USD');
       divMoeda = 'USD';
-      divSeries = r.mesDiv12.map((_, i) => soma(pag.map((a) => a.divM[i])));
+      divSeries = r.cons.USD.divOrig;
       basePag = soma(pag.map((a) => a.saldoOrig));
       baseBloco = soma(tod.map((a) => a.saldoOrig));
       divDesc = 'Só Dólar (US$) · rendimentos capitalizados';
     } else {
       const pag = r.ativos.filter((a) => a.div12Orig > 0);
       divMoeda = 'BRL';
-      divSeries = r.mesDiv12.map((_, i) => soma(pag.map((a) => a.divMBRL[i])));
+      divSeries = r.cons.TODOS.divBRL;
       basePag = soma(pag.map((a) => a.saldoBRL));
       baseBloco = r.totalBRL;
       divDesc = 'R$ + US$ somados (em R$ pela PTAX)';
@@ -580,7 +589,8 @@
     const dBdg = $('at-div-badge');
     if (totDiv12 > 0) {
       dBdg.className = 'gr-badge ok';
-      dBdg.textContent = 'DY ' + f(dy12 * 100, 2) + '% a.a.';
+      const curto = divMode === 'ASSET' && asset && asset.nMesDiv < 12;
+      dBdg.textContent = 'DY ' + f(dy12 * 100, 2) + '%' + (curto ? ' em ' + asset.nMesDiv + (asset.nMesDiv === 1 ? ' mês' : ' meses') : ' a.a.');
       const extra = Math.abs(baseBloco - basePag) > 1000 ? ' Sobre todo o bloco (' + fmtOrig(baseBloco, divMoeda) + '): ' + f(dyBloco * 100, 2) + '% a.a.' : '';
       setTip(dBdg, 'Dividend Yield 12m (sobre a base pagadora)', 'Divide os proventos 12m exclusivamente pelo saldo dos ativos que geraram esses proventos.' + extra, fmtOrig(totDiv12, divMoeda) + ' ÷ ' + fmtOrig(basePag, divMoeda) + ' = ' + f(dy12 * 100, 2) + '% a.a.');
     } else {
@@ -643,7 +653,7 @@
     const maior = r.ativos[0];
     const brPag = r.ativos.filter((a) => a.moeda === 'BRL' && a.div12Orig > 0);
     const brPagTot = soma(brPag.map((a) => a.saldoOrig));
-    const brDiv12 = soma(brPag.map((a) => a.div12Orig));
+    const brDiv12 = soma(r.cons.BRL.divOrig); // mesmo total do gráfico e da aba Dividendos
     const brDy = brPagTot > 0 ? brDiv12 / brPagTot : 0;
     const brRF = r.ativos.filter((a) => a.moeda === 'BRL' && a.div12Orig <= 0);
     const brRFTot = soma(brRF.map((a) => a.saldoOrig));
@@ -681,15 +691,15 @@
         tag: 'FIIs / FI-Infra em R$ · DY ' + f(brDy * 100, 1) + '% a.a.',
         cls: 'ok',
         title: 'Reinvestir parte dos proventos em R$ para não corroer o principal',
-        body: 'Seus ' + brPag.length + ' ativos pagadores em R$ somam ' + fmtBRL(brPagTot) + ' e geraram ' + fmtBRL(brDiv12) + ' em 12m (' + f(brDy * 100, 2) + '% sobre a própria base). Como FIIs de papel/infra distribuem a correção do IPCA no cupom, reinvestir ~35% (' + fmtBRL(brDiv12 * 0.35 / 12) + '/mês) preserva o valor real das cotas.',
+        body: 'Seus ' + brPag.length + ' ativos pagadores em R$ somam ' + fmtBRL(brPagTot) + '; o bloco gerou ' + fmtBRL(brDiv12) + ' em 12m, contando os já encerrados (' + f(brDy * 100, 2) + '% sobre a própria base). Como FIIs de papel/infra distribuem a correção do IPCA no cupom, reinvestir ~35% (' + fmtBRL(brDiv12 * 0.35 / 12) + '/mês) preserva o valor real das cotas.',
         impact: 'Repõe ' + fmtBRL(brDiv12 * 0.35) + '/ano no bloco BR',
         ids: brPag.map((a) => a.id).slice(0, 4)
       } : null,
       sumObj.despMes > 0 ? {
         tag: 'Taxa de retirada · Custo de vida',
-        cls: (sumObj.despMes * 12 / (sumObj.tot || 1)) <= 0.035 ? 'ok' : 'warn',
+        cls: (sumObj.despMes * 12 / (r.totalBRL || 1)) <= 0.035 ? 'ok' : 'warn',
         title: 'Usar banda dinâmica quando o excedente zerar (gasto atual: ' + fmtBRL(sumObj.despMes) + '/mês)',
-        body: 'Sua taxa de retirada atual é de ' + f(sumObj.despMes * 12 / (sumObj.tot || 1) * 100, 1) + '% a.a. Em anos em que o excedente acima do piso ficar zerado, reduzir temporariamente gastos variáveis em 12% baixa a retirada para ' + fmtBRL(sumObj.despMes * 0.88) + '/mês (' + f(sumObj.despMes * 0.88 * 12 / (sumObj.tot || 1) * 100, 1) + '% a.a.).',
+        body: 'Sua taxa de retirada atual é de ' + f(sumObj.despMes * 12 / (r.totalBRL || 1) * 100, 1) + '% a.a. Em anos em que o excedente acima do piso ficar zerado, reduzir temporariamente gastos variáveis em 12% baixa a retirada para ' + fmtBRL(sumObj.despMes * 0.88) + '/mês (' + f(sumObj.despMes * 0.88 * 12 / (r.totalBRL || 1) * 100, 1) + '% a.a.).',
         impact: 'Preserva ' + fmtBRL(sumObj.despMes * 0.12 * 12) + '/ano no principal',
         ids: r.ativos.slice(0, 2).map((a) => a.id)
       } : null

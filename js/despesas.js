@@ -30,6 +30,19 @@
     return out;
   };
 
+  // custo de vida por mês (visão "competência"). Antes de as compras do cartão estarem completas (menos de 20 no mês),
+  // a soma das compras ficaria pela metade: nesses meses usa conta + fatura paga.
+  window.vrCusto = function (fluxo, desp, ok) {
+    const donos = [...new Set(desp.map((r) => r.quem))];
+    const inicios = donos.map((q) => { const n = {}; desp.forEach((r) => { if (r.quem === q && r.forma === 'cartao') n[r.mes] = (n[r.mes] || 0) + 1; }); return Object.keys(n).filter((m) => n[m] >= 20).sort()[0]; }).filter(Boolean);
+    const desde = inicios.length ? inicios.sort().pop() : desp.map((r) => r.mes).sort()[0] || null;
+    const caixa = {}, mes = {};
+    fluxo.filter((r) => ok(window.vrDono(r.conta)) && (r.tipo === 'Despesa' || r.tipo === 'Fatura cartão')).forEach((r) => { caixa[r.mes] = (caixa[r.mes] || 0) - r.valor; });
+    desp.forEach((r) => { if (r.mes >= desde) mes[r.mes] = (mes[r.mes] || 0) + r.v; });
+    Object.keys(caixa).forEach((m) => { if (!desde || m < desde) mes[m] = caixa[m]; });
+    return { desde, caixa, mes };
+  };
+
   dash.calc('despesas', { inputs: ['fluxo', 'cartao'], fn: (fluxo, cartao) => {
     const p = dash.params(); const sel = p.mes || window.vrMesAtual(); const per = p.periodo || 'mes';
     const forma = FORMAS[p.dforma] ? p.dforma : 'todas';
@@ -66,7 +79,8 @@
       diaHoje = ultDiaDado > 0 ? Math.min(ultDiaDado, h.getDate()) : h.getDate();
       proj = totMes(sel) / diaHoje * dm;
     }
-    const doze = window.vrMeses(sel === atual ? ant : sel, '12m').map(totMes).filter((v) => v > 0);
+    const custo = window.vrCusto(fluxo, window.vrDespRows(fluxo, cartao).filter((r) => ok(r.quem)), ok);
+    const doze = window.vrMeses(sel === atual ? ant : sel, '12m').map((m) => (forma === 'todas' ? custo.mes[m] || 0 : forma === 'cartao' && m < custo.desde ? 0 : totMes(m))).filter((v) => v > 0);
     const ultData = todas.reduce((m, r) => (r.iso > m ? r.iso : m), '');
 
     // mapa de horários
