@@ -18,7 +18,7 @@ Só pare para perguntar se a decisão não puder ser desfeita (apagar dados, mex
   - `js/desenhos.js` — desenho de cada quadro.
   - `js/despesas.js` — aba Despesas (cálculo e desenho).
   - `js/graficos.js` — aba Gráficos (cálculo `graficos` e desenho com Chart.js).
-- `js/ativos.js`: aba Ativos & IA (as "recomendações" são textos fixos com números do painel, sem chamar IA). Rentabilidade consolidada = ganho ÷ base mês a mês (igual ao quadro 7); inflação e piso só dos meses em que o ativo tem extrato.
+- `js/ativos.js`: aba Ativos & IA (metas reais reconfiguráveis IPCA+8% / CPI+2% e recomendações reais via Edge Function `inv-ia-recomendar` ligada ao Gemini). Rentabilidade consolidada = ganho ÷ base mês a mês (igual ao quadro 7); inflação e meta só dos meses em que o ativo tem extrato.
 - Custo de vida médio: sempre `window.vrCusto` (despesas.js); antes de o cartão estar completo usa a fatura paga.
   - `js/inicio.js` — login (Supabase Auth por senha), filtros e abas.
 - Banco: Supabase, projeto `kszksajtuyvdvncdhevm` (use o conector Supabase / `execute_sql`; o shell não alcança supabase.co).

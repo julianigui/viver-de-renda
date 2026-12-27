@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Viver de renda — painel</title>
-<link rel="stylesheet" href="css/painel.css?v=20261227c">
+<link rel="stylesheet" href="css/painel.css?v=20261227d">
 </head>
 <body>
 
@@ -297,32 +297,33 @@
     <div class="mk-sub" id="at-aviso" hidden></div>
     <div id="at-corpo" class="at-stack">
 
-      <!-- 1. Regra do Excedente em R$ e US$ -->
+      <!-- 1. Metas Reais Acima da Inflação (R$ e US$) -->
       <section class="mk-box" data-atsec="regra">
         <div class="gr-head">
           <div>
-            <div class="mk-h" data-tip-t="Regra do Excedente (Preservação no Tempo)" data-tip="Define pisos separados para R$ e US$. Tudo abaixo do piso fica reinvestido para o dinheiro não perder valor no tempo; você saca apenas a parcela escolhida do excedente.">Regra do Excedente em R$ e US$</div>
-            <div class="mk-sub">Use apenas parte da rentabilidade acima do piso (inflação ou juros), mantendo pisos independentes para R$ e US$.</div>
+            <div class="mk-h" data-tip-t="Metas Reais Acima da Inflação (R$ e US$)" data-tip="Defina quanto você quer ganhar ACIMA da inflação em cada moeda (padrão: IPCA + 8% em R$ e CPI + 2% em US$). Todos os cálculos da tabela, gráficos e recomendações do Gemini usam essas metas reconfiguráveis.">Metas Reais Acima da Inflação (R$ e US$)</div>
+            <div class="mk-sub">Reconfigurável: defina o ganho real alvo em cada moeda sem afetar o valor do dinheiro na linha do tempo.</div>
           </div>
           <div class="gr-pills-sm">
             <span class="gr-badge" id="at-rule-badge"></span>
-            <button type="button" class="mk-pill" id="at-preset-inf" data-tip-t="Piso = Inflação (IPCA + CPI)" data-tip="Ajusta o piso de R$ para o IPCA 12m e o piso de US$ para o CPI 12m.">Piso: Inflação</button>
-            <button type="button" class="mk-pill" id="at-preset-jur" data-tip-t="Piso = Juros (CDI + Fed/T-Bill)" data-tip="Ajusta o piso de R$ para 12,0% (CDI líquido) e US$ para 4,25% (T-Bill/Fed).">Piso: Juros</button>
+            <button type="button" class="mk-pill" id="at-preset-meta" data-tip-t="Meta padrão: IPCA + 8% · CPI + 2%" data-tip="Define IPCA + 8,0% a.a. em reais e CPI + 2,0% a.a. em dólar.">IPCA+8% / CPI+2%</button>
+            <button type="button" class="mk-pill" id="at-preset-cons" data-tip-t="Meta conservadora: IPCA + 6% · CPI + 1,5%" data-tip="Define IPCA + 6,0% a.a. em reais e CPI + 1,5% a.a. em dólar.">Conservador</button>
+            <button type="button" class="mk-pill" id="at-preset-inf" data-tip-t="Só preservar poder de compra (IPCA + 0% · CPI + 0%)" data-tip="Define ganho real mínimo 0% — exige apenas empatar com IPCA (BR) e CPI (EUA).">Só Inflação</button>
           </div>
         </div>
         <div class="at-sliders">
-          <label class="at-sl" data-tip-t="Piso em R$ (Brasil)" data-tip="Taxa mínima anual para ativos em reais. 4,25% protege contra o IPCA; ~12% equivale ao CDI líquido de IR.">
-            <span class="at-sl-h"><span>Piso em <b>R$ (Brasil)</b></span><b id="at-lbl-br">12,00% a.a.</b></span>
-            <input id="at-in-br" type="range" min="4" max="15" step="0.25" value="12">
-            <span class="at-sl-m"><span>IPCA</span><span>CDI líq.</span><span>Selic</span></span>
+          <label class="at-sl" data-tip-t="Meta real em R$ (Brasil)" data-tip="Ganho anual desejado ACIMA do IPCA nos ativos em reais (padrão: +8,0% real a.a.).">
+            <span class="at-sl-h"><span>Meta real em <b>R$ (Brasil)</b></span><b id="at-lbl-br">IPCA + 8,0% a.a.</b></span>
+            <input id="at-in-br" type="range" min="0" max="15" step="0.5" value="8">
+            <span class="at-sl-m"><span>IPCA+0%</span><span id="at-lbl-br-nom">≈ 12,5% nominal</span><span>IPCA+15%</span></span>
           </label>
-          <label class="at-sl" data-tip-t="Piso em US$ (EUA)" data-tip="Taxa mínima anual em dólar para ativos americanos. ~3% protege contra o CPI; ~4,25% equivale aos juros americanos.">
-            <span class="at-sl-h"><span>Piso em <b>US$ (EUA)</b></span><b id="at-lbl-us">4,25% a.a.</b></span>
-            <input id="at-in-us" type="range" min="2.5" max="6.5" step="0.25" value="4.25">
-            <span class="at-sl-m"><span>CPI</span><span>T-Bill</span><span>6,5%</span></span>
+          <label class="at-sl" data-tip-t="Meta real em US$ (EUA)" data-tip="Ganho anual desejado ACIMA do CPI americano nos ativos em dólar (padrão: +2,0% real a.a.).">
+            <span class="at-sl-h"><span>Meta real em <b>US$ (EUA)</b></span><b id="at-lbl-us">CPI + 2,00% a.a.</b></span>
+            <input id="at-in-us" type="range" min="0" max="8" step="0.25" value="2">
+            <span class="at-sl-m"><span>CPI+0%</span><span id="at-lbl-us-nom">≈ 5,8% nominal</span><span>CPI+8%</span></span>
           </label>
-          <label class="at-sl" data-tip-t="% do excedente liberado para saque" data-tip="Define quanto do ganho acima do piso você usa para viver e quanto reinveste como colchão para anos negativos.">
-            <span class="at-sl-h"><span>Usar do <b>excedente</b></span><b id="at-lbl-pct">70%</b></span>
+          <label class="at-sl" data-tip-t="% do ganho real liberado para saque" data-tip="Define quanto do ganho real acima da inflação você usa para viver e quanto reinveste como colchão para anos negativos.">
+            <span class="at-sl-h"><span>Usar do <b>ganho real</b></span><b id="at-lbl-pct">70%</b></span>
             <input id="at-in-pct" type="range" min="25" max="100" step="5" value="70">
             <span class="at-sl-m"><span>25%</span><span>70%</span><span>100%</span></span>
           </label>
@@ -347,7 +348,7 @@
                 <th class="at-r" data-sort="saldoBRL" data-tip-t="Saldo e Peso" data-tip="Saldo na moeda original e participação no patrimônio consolidado. Clique para ordenar.">Saldo (Peso)</th>
                 <th class="at-r" id="at-th-nom" data-sort="nomShow" data-tip-t="Rentabilidade Nominal" data-tip="Retorno composto no período escolhido (na moeda original, sem câmbio). Clique para ordenar.">Nominal</th>
                 <th class="at-r" data-sort="realShow" data-tip-t="Ganho Real" data-tip="Retorno acima da inflação da própria moeda (IPCA em R$, CPI em US$). Clique para ordenar.">Ganho Real</th>
-                <th class="at-r" data-sort="spread" data-tip-t="Acima do Piso" data-tip="Spread em pontos percentuais acima do piso configurado para a moeda do ativo.">Acima do Piso</th>
+                <th class="at-r" data-sort="spread" data-tip-t="Ganho Real vs. Meta" data-tip="Diferença em pontos percentuais entre o ganho real do ativo e a meta real configurada para a moeda (IPCA+X% em R$ ou CPI+Y% em US$).">vs. Meta Real</th>
                 <th class="at-r" data-sort="dy12" data-tip-t="Dividendos 12m (DY do ativo)" data-tip="DY calculado exclusivamente sobre o saldo deste ativo (Proventos 12m ÷ Saldo do ativo).">Dividendos 12m</th>
                 <th class="at-r" data-tip-t="Status na regra" data-tip="Verde = acima do piso; Amarelo = acima da inflação mas abaixo do piso; Vermelho = abaixo da inflação.">Status</th>
               </tr>
@@ -371,10 +372,10 @@
         </div>
         <div class="gr-g">
           <div class="mk-box">
-            <div class="mk-h" data-tip-t="Histórico de Rentabilidade × Piso × Inflação" data-tip="Linha azul = retorno do ativo/carteira; linha escura = piso configurado; tracejada amarela = inflação da moeda. Área verde = excedente sacável; vermelha = abaixo do piso.">Rentabilidade × Piso × Inflação</div>
+            <div class="mk-h" data-tip-t="Histórico de Rentabilidade × Meta × Inflação" data-tip="Linha azul = retorno do ativo/carteira; linha escura = meta real composta (IPCA+X% ou CPI+Y%); tracejada amarela = inflação da moeda. Área verde = acima da meta; vermelha = abaixo.">Rentabilidade × Meta × Inflação</div>
             <div class="gr-lg" style="margin-bottom:6px">
               <span><i style="background:#257de0"></i>Ativo / Carteira</span>
-              <span><i style="background:var(--color-fg)"></i>Piso</span>
+              <span><i style="background:var(--color-fg)"></i>Meta real</span>
               <span><i style="background:#d98a00"></i>Inflação</span>
             </div>
             <div class="gr-cv"><canvas id="at-c-rent"></canvas><div class="mk-sub" id="at-c-rent-vazio" hidden>Sem extratos mensais suficientes para traçar o histórico deste ativo.</div></div>
@@ -399,30 +400,38 @@
         </div>
       </section>
 
-      <!-- 4. Recomendações de IA com Caixa Editável da Regra -->
+      <!-- 4. Recomendações reais do Gemini (Carteira + Novos Ativos) -->
       <section class="mk-box" data-atsec="ia">
-        <div class="mk-h" data-tip-t="Recomendações de IA" data-tip="Analisa seus números reais de R$ e US$ com base na regra que você escrever abaixo (salva automaticamente neste navegador).">Recomendações de IA — Viver de Renda sem Perder Valor</div>
-        <div class="mk-sub">Edite sua regra abaixo (fica salva no seu painel) e reavalie as recomendações com atenção separada para dólar e real.</div>
+        <div class="gr-head" style="margin-bottom:4px">
+          <div>
+            <div class="mk-h" data-tip-t="Recomendações reais via Gemini" data-tip="Envia o resumo da sua carteira + suas metas reais em R$ e US$ + sua regra escrita para a Edge Function segura no Supabase ligada ao Gemini, retornando ajustes e NOVOS ativos que você nunca investiu.">Recomendações do Gemini — Carteira &amp; Novos Ativos</div>
+            <div class="mk-sub">Conectado ao Gemini: sugere ajustes na carteira atual e <strong>novos ativos em US$ e R$</strong> (mesmo que você nunca tenha investido) para buscar suas metas reais.</div>
+          </div>
+          <span class="gr-badge" id="at-ai-status"></span>
+        </div>
         <div class="at-ai-box">
-          <div class="gr-head" style="margin-bottom:6px">
-            <label for="at-ai-regra" class="at-nm">Minha regra / objetivo:</label>
+          <div class="gr-head" style="margin-bottom:8px">
             <div class="gr-pills-sm">
-              <button type="button" class="mk-pill" data-pbr="4.25" data-pus="3" data-preset-regra="Meu objetivo é viver com o rendimento que conseguir acima da inflação (IPCA no Brasil e CPI nos EUA), sem afetar o valor do dinheiro na linha do tempo. Cuidado especial com dólar e real." data-tip-t="Exemplo: Acima da inflação" data-tip="Preenche a regra focada em ganho real acima de IPCA (4,25%) e CPI (3%).">Acima da inflação</button>
-              <button type="button" class="mk-pill" data-pbr="12" data-pus="4.25" data-preset-regra="Quero usar apenas 70% da rentabilidade que ficar acima dos juros (CDI líquido em R$ e T-Bill/Fed em US$), reinvestindo o restante para preservar e crescer o patrimônio." data-tip-t="Exemplo: Acima dos juros" data-tip="Preenche a regra focada em superar CDI (12%) em R$ e T-Bill (4,25%) em US$.">Acima dos juros</button>
-              <button type="button" class="mk-pill" data-pbr="4.25" data-pus="4.25" data-preset-regra="Priorizar fluxo de caixa em reais para pagar as despesas do mês sem precisar vender ativos em dólar quando o câmbio ou o mercado dos EUA caírem." data-tip-t="Exemplo: Blindar Dólar × Real" data-tip="Preenche a regra focada em colchão em R$ e proteção cambial.">Blindar Dólar × Real</button>
+              <label class="at-num-l" data-tip-t="Meta real em R$" data-tip="Ganho anual acima do IPCA que o Gemini deve buscar nos ativos em reais.">
+                R$: IPCA + <input id="at-ai-meta-br" class="dv-in" type="number" step="0.5" min="0" max="20" value="8"> %
+              </label>
+              <label class="at-num-l" data-tip-t="Meta real em US$" data-tip="Ganho anual acima do CPI que o Gemini deve buscar nos ativos em dólar.">
+                US$: CPI + <input id="at-ai-meta-us" class="dv-in" type="number" step="0.25" min="0" max="15" value="2"> %
+              </label>
+            </div>
+            <div class="gr-pills-sm">
+              <button type="button" class="mk-pill" data-mbr="8" data-mus="2" data-preset-regra="Quero viver de renda sem afetar o valor do dinheiro na linha do tempo. Busco ativos que gerem +2% a.a. em dólar acima da inflação americana (CPI) e +8% a.a. em reais acima do IPCA — incluindo sugestões de novos ativos que eu nunca investi." data-tip-t="Meta padrão: IPCA+8% e CPI+2%" data-tip="Carrega sua meta principal de +8% real em R$ e +2% real em US$.">IPCA+8% / CPI+2%</button>
+              <button type="button" class="mk-pill" data-mbr="6" data-mus="1.5" data-preset-regra="Quero menor volatilidade, buscando ativos defensivos que entreguem IPCA + 6% em reais e CPI + 1,5% em dólar, priorizando renda previsível e proteção cambial." data-tip-t="Perfil defensivo" data-tip="Carrega objetivo mais defensivo: IPCA+6% (BR) e CPI+1,5% (EUA).">Mais defensivo</button>
+              <button type="button" class="mk-pill" data-mbr="9" data-mus="3" data-preset-regra="Aceito volatilidade moderada para buscar crescimento real maior: IPCA + 9% em reais e CPI + 3% em dólar, combinando renda fixa real, FIIs e ações/ETFs de dividendos." data-tip-t="Perfil crescimento real" data-tip="Carrega objetivo mais arrojado: IPCA+9% (BR) e CPI+3% (EUA).">Mais crescimento</button>
             </div>
           </div>
-          <textarea id="at-ai-regra" class="at-ta" rows="3"></textarea>
+          <textarea id="at-ai-regra" class="at-ta" rows="3" placeholder="Escreva aqui sua regra, restrições e o que quer que o Gemini avalie..."></textarea>
           <div class="gr-head" style="margin-top:8px">
-            <div class="gr-pills-sm" id="at-ai-tags"></div>
-            <div class="gr-pills-sm">
-              <button type="button" class="mk-pill" id="at-btn-sync" data-tip-t="Sincronizar pisos pelo texto" data-tip="Ajusta os sliders de piso em R$ e US$ automaticamente com base nas palavras da sua regra.">Ajustar pisos pelo texto</button>
-              <button type="button" class="mk-pill on" id="at-btn-reaval" data-tip-t="Reavaliar recomendações" data-tip="Salva sua regra editada e recalcula o parecer e os cards de ação.">↻ Reavaliar com a regra atual</button>
-            </div>
+            <span class="mk-sub" style="margin:0">Sua regra e metas ficam salvas automaticamente e são enviadas ao Gemini ao clicar no botão.</span>
+            <button type="button" class="mk-pill on" id="at-btn-gemini" data-tip-t="Consultar Gemini agora" data-tip="Chama a Edge Function inv-ia-recomendar (Gemini) com os dados atuais da sua carteira e suas metas IPCA+X% e CPI+Y%.">✨ Consultar Gemini (carteira + novos ativos)</button>
           </div>
         </div>
-        <div class="at-ai-verdict" id="at-ai-verdict"></div>
-        <div class="at-ai-grid" id="at-ai-cards"></div>
+        <div id="at-ai-out"></div>
       </section>
 
     </div>
@@ -433,13 +442,13 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
-<script src="js/config.js?v=20261227c"></script>
-<script src="js/runtime.js?v=20261227c"></script>
-<script src="js/calculos.js?v=20261227c"></script>
-<script src="js/desenhos.js?v=20261227c"></script>
-<script src="js/despesas.js?v=20261227c"></script>
-<script src="js/graficos.js?v=20261227c"></script>
-<script src="js/ativos.js?v=20261227c"></script>
-<script src="js/inicio.js?v=20261227c"></script>
+<script src="js/config.js?v=20261227d"></script>
+<script src="js/runtime.js?v=20261227d"></script>
+<script src="js/calculos.js?v=20261227d"></script>
+<script src="js/desenhos.js?v=20261227d"></script>
+<script src="js/despesas.js?v=20261227d"></script>
+<script src="js/graficos.js?v=20261227d"></script>
+<script src="js/ativos.js?v=20261227d"></script>
+<script src="js/inicio.js?v=20261227d"></script>
 </body>
 </html>

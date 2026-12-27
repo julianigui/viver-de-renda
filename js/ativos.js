@@ -6,7 +6,8 @@
   const soma = (xs) => xs.reduce((a, b) => a + b, 0);
   const comp = (xs) => xs.reduce((a, r) => a * (1 + r), 1) - 1;
   const PREF = { G: 'Gui', R: 'Roberta', B: 'Beatriz' };
-  const REGRA_PADRAO = 'Meu objetivo é viver com o rendimento que conseguir acima da inflação (IPCA no Brasil e CPI nos EUA) e dos juros em R$ e US$, sem afetar o valor do dinheiro na linha do tempo. Cuidado especial com a separação entre patrimônio em dólar e despesas em reais.';
+  const REGRA_PADRAO = 'Quero viver de renda sem afetar o valor do dinheiro na linha do tempo. Busco ativos que gerem +2% a.a. em dólar acima da inflação americana (CPI) e +8% a.a. em reais acima do IPCA — incluindo sugestões de novos ativos que eu nunca investi.';
+  const CACHE_KEY = 'vdr-gemini-cache-v1';
 
   dash.calc('ativos_ia', {
     inputs: ['lancamentos', 'posicoes', 'dividendos', 'inflacao', 'fluxo', 'cartao'],
@@ -254,32 +255,24 @@
   let divMode = 'BRL'; // 'BRL' | 'USD' | 'BOTH' | 'ASSET'
   let histMode = 'acum'; // 'acum' | 'mensal'
   let hlIds = new Set();
-
-  const parseRegra = (txt) => {
-    const t = String(txt || '').toLowerCase();
-    const focaInflacao = /infla[cç][aã]o|ipca|cpi|poder de compra|valor do dinheiro/i.test(t);
-    const focaJuros = /juros|cdi|selic|treasury|fed|t-bill/i.test(t);
-    const focaCambio = /d[oó]lar|real|reais|c[aâ]mbio|usd|brl/i.test(t);
-    const mGasto = t.match(/r\$\s*(\d{2,3})\s*(mil|k)/i);
-    const metaGasto = mGasto ? Number(mGasto[1]) * 1000 : null;
-    const mPct = t.match(/(\d{2,3})\s*%/);
-    const metaPct = mPct && Number(mPct[1]) >= 20 && Number(mPct[1]) <= 100 ? Number(mPct[1]) : null;
-    return { focaInflacao, focaJuros, focaCambio, metaGasto, metaPct };
-  };
+  let aiCarregando = false;
+  let aiErro = '';
+  let aiResp = null;
+  try { aiResp = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch { aiResp = null; }
 
   const getConf = () => {
     const p = dash.params();
     return {
       moeda: ['TODOS', 'BRL', 'USD'].includes(p.atMoeda) ? p.atMoeda : 'TODOS',
       sec: ['tudo', 'regra', 'ativos', 'historico', 'ia'].includes(p.atSec) ? p.atSec : 'tudo',
-      pisoBR: Number.isFinite(Number(p.atPisoBR)) ? Number(p.atPisoBR) : 12.0,
-      pisoUS: Number.isFinite(Number(p.atPisoUS)) ? Number(p.atPisoUS) : 4.25,
+      metaBR: Number.isFinite(Number(p.atMetaBR)) ? Number(p.atMetaBR) : 8.0,
+      metaUS: Number.isFinite(Number(p.atMetaUS)) ? Number(p.atMetaUS) : 2.0,
       pctSacar: Number.isFinite(Number(p.atPctSacar)) ? Number(p.atPctSacar) : 70,
       regraTxt: typeof p.atRegra === 'string' && p.atRegra.trim() ? p.atRegra : REGRA_PADRAO
     };
   };
 
-  // plugin de área sombreada verde/vermelha entre Rentabilidade e Piso
+  // plugin de área sombreada verde/vermelha entre Rentabilidade e Meta
   const faixaPiso = {
     id: 'faixaPiso',
     beforeDatasetsDraw(chart) {
@@ -306,30 +299,38 @@
     const totUS = soma(ativosFilt.filter((a) => a.moeda === 'USD').map((a) => a.saldoBRL));
     const pBR = totBR / tot, pUS = totUS / tot;
 
-    // taxas anuais (piso e rentabilidade anualizada/12m)
-    const pisoAA = (pBR * cfg.pisoBR + pUS * cfg.pisoUS) / 100;
+    const metaRealBR = cfg.metaBR / 100;
+    const metaRealUS = cfg.metaUS / 100;
+    const pisoNomBR = (1 + r.ipca12) * (1 + metaRealBR) - 1;
+    const pisoNomUS = (1 + r.cpi12) * (1 + metaRealUS) - 1;
+    const metaRealPond = pBR * metaRealBR + pUS * metaRealUS;
+    const pisoNomPond = pBR * pisoNomBR + pUS * pisoNomUS;
+
     const cs = r.cons[cfg.moeda];
     const infAA = cs.infAA || 0;
     const rentAA = cs.rentAA;
     const realAA = rentAA !== null ? (1 + rentAA) / (1 + infAA) - 1 : null;
-    const spreadAA = rentAA !== null ? rentAA - pisoAA : null;
-    const excAno = spreadAA !== null ? tot * spreadAA : null;
-    const saqueMes = excAno !== null ? Math.max(0, excAno) * (cfg.pctSacar / 100) / 12 : null;
-    const intent = parseRegra(cfg.regraTxt);
-    const despMes = intent.metaGasto || r.despCompMes || r.despCaixaMes || 0;
+    const distMeta = realAA !== null ? realAA - metaRealPond : null;
+    const rendaMetaMes = (tot * metaRealPond) * (cfg.pctSacar / 100) / 12;
+    const rendaRealMes = realAA !== null ? Math.max(0, tot * realAA) * (cfg.pctSacar / 100) / 12 : null;
+    const despMes = r.despCompMes || r.despCaixaMes || 0;
 
-    $('at-lbl-br').textContent = f(cfg.pisoBR, 2) + '% a.a.';
-    $('at-lbl-us').textContent = f(cfg.pisoUS, 2) + '% a.a.';
+    $('at-lbl-br').textContent = 'IPCA + ' + f(cfg.metaBR, 1) + '% a.a.';
+    $('at-lbl-br-nom').textContent = '≈ ' + f(pisoNomBR * 100, 1) + '% nominal (IPCA ' + f(r.ipca12 * 100, 1) + '%)';
+    $('at-lbl-us').textContent = 'CPI + ' + f(cfg.metaUS, 2) + '% a.a.';
+    $('at-lbl-us-nom').textContent = '≈ ' + f(pisoNomUS * 100, 1) + '% nominal (CPI ' + f(r.cpi12 * 100, 1) + '%)';
     $('at-lbl-pct').textContent = cfg.pctSacar + '% (reinveste ' + (100 - cfg.pctSacar) + '%)';
-    $('at-in-br').value = cfg.pisoBR;
-    $('at-in-us').value = cfg.pisoUS;
+    $('at-in-br').value = cfg.metaBR;
+    $('at-in-us').value = cfg.metaUS;
     $('at-in-pct').value = cfg.pctSacar;
+    if (document.activeElement !== $('at-ai-meta-br')) $('at-ai-meta-br').value = cfg.metaBR;
+    if (document.activeElement !== $('at-ai-meta-us')) $('at-ai-meta-us').value = cfg.metaUS;
 
     const bdg = $('at-rule-badge');
-    if (saqueMes === null) { bdg.className = 'gr-badge'; bdg.textContent = 'Sem histórico suficiente'; }
-    else if (despMes > 0 && saqueMes >= despMes) { bdg.className = 'gr-badge ok'; bdg.textContent = 'Regra cobre 100%+ do custo de vida'; }
-    else if (saqueMes > 0) { bdg.className = 'gr-badge warn'; bdg.textContent = despMes > 0 ? 'Excedente cobre ' + Math.round(saqueMes / despMes * 100) + '% do custo de vida' : 'Gera excedente sacável'; }
-    else { bdg.className = 'gr-badge bad'; bdg.textContent = 'Sem excedente acima do piso (12m)'; }
+    if (realAA === null) { bdg.className = 'gr-badge'; bdg.textContent = 'Sem histórico suficiente'; }
+    else if (realAA >= metaRealPond) { bdg.className = 'gr-badge ok'; bdg.textContent = 'Carteira bateu a meta real (12m)'; }
+    else if (realAA >= 0) { bdg.className = 'gr-badge warn'; bdg.textContent = 'Acima da inflação, abaixo da meta real'; }
+    else { bdg.className = 'gr-badge bad'; bdg.textContent = 'Ganho real 12m negativo (abaixo inflação)'; }
 
     const kpis = $('at-rule-kpis');
     const mk = (lbl, val, sub, cls, tipT, tipD, tipF, dest) => {
@@ -341,23 +342,23 @@
     };
 
     kpis.replaceChildren(
-      mk('Piso ponderado (R$ + US$)', f(pisoAA * 100, 2) + '% a.a.', 'Reinvestir ' + fmtBRL(tot * pisoAA) + '/ano (' + Math.round(pBR * 100) + '% BR · ' + Math.round(pUS * 100) + '% EUA)', '',
-        'Piso mínimo de proteção (R$ e US$)', 'Média ponderada do piso que você escolheu em R$ e em US$ pelo peso real de cada moeda na carteira. Tudo abaixo desse piso fica reinvestido.',
-        Math.round(pBR * 100) + '% × ' + f(cfg.pisoBR, 2) + '% + ' + Math.round(pUS * 100) + '% × ' + f(cfg.pisoUS, 2) + '% = ' + f(pisoAA * 100, 2) + '% a.a.'),
-      mk('Rentabilidade (12m, sem câmbio)', fmtPct(rentAA), 'Ganho real acima IPCA/CPI: ' + fmtPct(realAA), rentAA === null ? '' : rentAA >= pisoAA ? 'mk-ok' : rentAA >= infAA ? 'mk-warn' : 'mk-bad',
-        'Rentabilidade ponderada 12m (sem câmbio)', 'Ganho de todos os ativos ÷ saldo investido, mês a mês e composto (mesma conta do quadro 7). Cada ativo na própria moeda, antes de imposto.',
+      mk('Meta real ponderada', '+' + f(metaRealPond * 100, 2) + '% real a.a.', '≈ ' + f(pisoNomPond * 100, 1) + '% nominal (' + Math.round(pBR * 100) + '% BR · ' + Math.round(pUS * 100) + '% EUA)', '',
+        'Meta real ponderada acima da inflação', 'Combina sua meta real em R$ (IPCA + ' + f(cfg.metaBR, 1) + '%) e em US$ (CPI + ' + f(cfg.metaUS, 2) + '%) pelo peso real de cada moeda na carteira.',
+        Math.round(pBR * 100) + '% × ' + f(cfg.metaBR, 1) + '% + ' + Math.round(pUS * 100) + '% × ' + f(cfg.metaUS, 2) + '% = +' + f(metaRealPond * 100, 2) + '% real a.a.'),
+      mk('Ganho real obtido (12m)', fmtPct(realAA), 'Nominal ' + fmtPct(rentAA) + ' · Inflação pond. ' + fmtPct(infAA, false), realAA === null ? '' : realAA >= metaRealPond ? 'mk-ok' : realAA >= 0 ? 'mk-warn' : 'mk-bad',
+        'Ganho real ponderado 12m (sem câmbio)', 'Ganho de todos os ativos ÷ saldo investido, mês a mês e composto (mesma conta do quadro 7), descontando IPCA/CPI.',
         'Nominal ' + fmtPct(rentAA) + ' vs. Inflação pond. ' + fmtPct(infAA, false) + ' => Real ' + fmtPct(realAA)),
-      mk('Excedente acima do piso', fmtPP(spreadAA, 2), excAno === null ? '—' : excAno >= 0 ? fmtBRL(excAno, true) + '/ano acima do piso' : 'Faltam ' + fmtBRL(Math.abs(excAno)) + '/ano p/ piso', spreadAA === null ? '' : spreadAA >= 0 ? 'mk-ok' : 'mk-bad',
-        'Excedente acima dos juros/inflação', 'Diferença entre o retorno da carteira e o piso ponderado em R$ e US$. Somente excedente positivo libera saque.',
-        fmtPct(rentAA) + ' − ' + f(pisoAA * 100, 2) + '% = ' + fmtPP(spreadAA, 2)),
-      mk('Saque seguro liberado / mês', saqueMes === null ? '—' : saqueMes > 0 ? fmtBRL(saqueMes) + '/mês' : 'R$ 0 / mês',
-        saqueMes > 0 && despMes > 0 ? 'vs. gasto ' + fmtBRL(despMes) + '/mês (' + Math.round(saqueMes / despMes * 100) + '%)' : 'Manter principal intacto; usar colchão em R$',
-        saqueMes === null ? '' : (despMes > 0 && saqueMes >= despMes) ? 'mk-ok' : saqueMes > 0 ? 'mk-warn' : 'mk-bad',
-        'Orçamento mensal liberado pela sua regra', 'Quanto você pode sacar por mês usando apenas a parcela escolhida do excedente acima do piso, sem corroer o valor do dinheiro.',
-        saqueMes > 0 ? fmtBRL(excAno) + '/ano × ' + cfg.pctSacar + '% ÷ 12 = ' + fmtBRL(saqueMes) + '/mês' : 'Excedente ≤ 0 ⇒ Saque liberado do principal = R$ 0/mês', true)
+      mk('Distância da sua meta real', fmtPP(distMeta, 2), distMeta === null ? '—' : distMeta >= 0 ? 'Superou a meta em ' + fmtBRL(tot * distMeta, true) + '/ano' : 'Faltam ' + fmtBRL(Math.abs(tot * distMeta)) + '/ano p/ meta', distMeta === null ? '' : distMeta >= 0 ? 'mk-ok' : 'mk-bad',
+        'Distância entre realizado e meta real', 'Mostra em pontos percentuais quanto sua carteira ficou acima ou abaixo da meta real configurada (IPCA+' + f(cfg.metaBR, 1) + '% / CPI+' + f(cfg.metaUS, 2) + '%).',
+        fmtPct(realAA) + ' − ' + f(metaRealPond * 100, 2) + '% = ' + fmtPP(distMeta, 2)),
+      mk('Renda mensal se bater a meta', fmtBRL(rendaMetaMes) + '/mês',
+        'Realizado 12m: ' + (rendaRealMes !== null ? fmtBRL(rendaRealMes) + '/mês' : '—') + (despMes > 0 ? ' · Gasto: ' + fmtBRL(despMes) + '/mês' : ''),
+        despMes > 0 && rendaMetaMes >= despMes ? 'mk-ok' : 'mk-warn',
+        'Potencial de renda mensal na sua meta real', 'Quanto a carteira gera por mês de saque seguro (usando ' + cfg.pctSacar + '% do ganho real) SE você atingir IPCA+' + f(cfg.metaBR, 1) + '% no BR e CPI+' + f(cfg.metaUS, 2) + '% nos EUA — comparado ao realizado nos últimos 12m.',
+        fmtBRL(tot) + ' × ' + f(metaRealPond * 100, 2) + '% × ' + cfg.pctSacar + '% ÷ 12 = ' + fmtBRL(rendaMetaMes) + '/mês', true)
     );
 
-    return { tot, totBR, totUS, pBR, pUS, pisoAA, infAA, rentAA, realAA, spreadAA, excAno, saqueMes, despMes, intent };
+    return { tot, totBR, totUS, pBR, pUS, metaRealPond, infAA, rentAA, realAA, distMeta, rendaMetaMes, rendaRealMes, despMes };
   };
 
   const renderTabela = (r, cfg, ativosFilt) => {
@@ -370,15 +371,15 @@
 
     const use12 = r.per === '12m';
     const rows = ativosFilt.map((a) => {
-      const pisoAA = (a.moeda === 'USD' ? cfg.pisoUS : cfg.pisoBR) / 100;
+      const metaRealAA = (a.moeda === 'USD' ? cfg.metaUS : cfg.metaBR) / 100;
       const nom = use12 ? a.nom12 : a.nomPer;
       const real = use12 ? a.real12 : a.realPer;
       const inf = use12 ? a.inf12 : a.infPer;
-      // piso proporcional aos meses em que o ativo tem extrato
+      // meta real proporcional aos meses em que o ativo tem extrato
       const nMes = use12 ? a.nRets12 : a.nRetsPer;
-      const pisoUsado = Math.pow(1 + pisoAA, nMes / 12) - 1;
-      const spread = nom !== null ? nom - pisoUsado : null;
-      return Object.assign({}, a, { nomShow: nom, realShow: real, infShow: inf, nMes, pisoAA, pisoUsado, spread });
+      const metaUsada = Math.pow(1 + metaRealAA, nMes / 12) - 1;
+      const spread = real !== null ? real - metaUsada : null;
+      return Object.assign({}, a, { nomShow: nom, realShow: real, infShow: inf, nMes, metaRealAA, metaUsada, spread });
     });
 
     rows.sort((a, b) => {
@@ -414,11 +415,12 @@
       setTip(tdNom, 'Rentabilidade nominal (' + a.moeda + ')', 'Retorno composto na moeda original do ativo (Modified Dietz, igual à Seção 7), sem efeito câmbio.', a.nomShow !== null ? 'No período: ' + fmtPct(a.nomShow, true, 2) + (a.nom12 !== null && !use12 ? ' · Em 12m: ' + fmtPct(a.nom12, true, 2) : '') : 'Sem extratos fechados no período.');
 
       const tdReal = E('td', 'at-r ' + (a.realShow === null ? 'mk-mute' : a.realShow >= 0 ? 'mk-ok' : 'mk-bad'), fmtPct(a.realShow));
-      setTip(tdReal, 'Ganho real acima da inflação (' + (a.moeda === 'USD' ? 'CPI' : 'IPCA') + ')', 'Desconta a inflação da própria moeda do ativo pela fórmula de Fisher.', a.realShow !== null ? '(1 + ' + fmtPct(a.nomShow, false, 2) + ') ÷ (1 + ' + fmtPct(a.infShow, false, 2) + ') − 1 = ' + fmtPct(a.realShow, true, 2) : 'Sem extratos fechados no período.');
+      setTip(tdReal, 'Ganho real acima da inflação (' + (a.moeda === 'USD' ? 'CPI' : 'IPCA') + ')', 'Desconta a inflação apenas dos meses em que o ativo teve extrato.', a.realShow !== null ? '(1 + ' + fmtPct(a.nomShow, false, 2) + ') ÷ (1 + ' + fmtPct(a.infShow, false, 2) + ') − 1 = ' + fmtPct(a.realShow, true, 2) : 'Sem extratos fechados no período.');
 
+      const mLbl = (a.moeda === 'USD' ? 'CPI+' : 'IPCA+') + f(a.metaUsada * 100, 1) + '%';
       const tdSp = E('td', 'at-r ' + (a.spread === null ? 'mk-mute' : a.spread >= 0 ? 'mk-ok' : 'mk-bad'));
-      tdSp.append(E('div', '', fmtPP(a.spread)), E('div', 'at-sm', a.spread === null ? '' : 'vs ' + f(a.pisoUsado * 100, 1) + '%'));
-      setTip(tdSp, 'Excesso acima do piso em ' + a.moeda, 'Compara o retorno do ativo contra o piso configurado para ' + a.moeda + ' (proporcional ao período).', a.spread !== null ? fmtPct(a.nomShow, true, 2) + ' − ' + f(a.pisoUsado * 100, 2) + '% = ' + fmtPP(a.spread, 2) : 'Sem extratos fechados no período.');
+      tdSp.append(E('div', '', fmtPP(a.spread)), E('div', 'at-sm', a.spread === null ? '' : 'vs ' + mLbl));
+      setTip(tdSp, 'Ganho real vs. sua meta em ' + a.moeda, 'Compara o ganho real do ativo contra a sua meta real configurada para ' + a.moeda + ' (proporcional aos meses com extrato).', a.spread !== null ? fmtPct(a.realShow, true, 2) + ' − ' + f(a.metaUsada * 100, 2) + '% = ' + fmtPP(a.spread, 2) : 'Sem extratos fechados no período.');
 
       const tdDiv = E('td', 'at-r');
       tdDiv.append(
@@ -429,8 +431,8 @@
 
       let st = 'Sem extrato', stCls = '', stTip = 'Ativo novo ou sem extrato fechado suficiente no período.';
       if (a.spread !== null) {
-        if (a.spread >= 0.0005) { st = 'Gera excedente'; stCls = 'ok'; stTip = 'Superou o piso da moeda (' + f(a.pisoUsado * 100, 2) + '%) e gera excedente sacável.'; }
-        else if (a.realShow >= 0) { st = 'Preserva inflação'; stCls = 'warn'; stTip = 'Bateu a inflação da moeda, mas ficou abaixo do piso configurado.'; }
+        if (a.spread >= 0.0005) { st = 'Bate a meta'; stCls = 'ok'; stTip = 'Superou sua meta real (' + mLbl + ') neste período.'; }
+        else if (a.realShow >= 0) { st = 'Acima inflação'; stCls = 'warn'; stTip = 'Preservou poder de compra acima da inflação, mas ficou abaixo da meta ' + mLbl + '.'; }
         else { st = 'Abaixo inflação'; stCls = 'bad'; stTip = 'Rendeu menos que a inflação da moeda neste período (erosão real).'; }
       }
       const tdSt = E('td', 'at-r');
@@ -448,39 +450,43 @@
     if (selAssetId !== 'ALL' && !asset) selAssetId = 'ALL';
 
     // ----- 1. GRÁFICO DE RENTABILIDADE HISTÓRICA -----
-    let titulo, sub, retsM, infM, pisoAA, infNome;
+    let titulo, sub, retsM, infM, metaRealAA, infNome, metaLbl;
     if (asset) {
       titulo = asset.nome;
-      pisoAA = (asset.moeda === 'USD' ? cfg.pisoUS : cfg.pisoBR) / 100;
+      metaRealAA = (asset.moeda === 'USD' ? cfg.metaUS : cfg.metaBR) / 100;
       infM = asset.moeda === 'USD' ? r.cpiM : r.ipcaM;
       infNome = asset.moeda === 'USD' ? 'CPI EUA' : 'IPCA BR';
+      metaLbl = (asset.moeda === 'USD' ? 'CPI + ' : 'IPCA + ') + f(metaRealAA * 100, 1) + '%';
       retsM = asset.rets12;
-      sub = asset.classe + ' · Saldo ' + fmtOrig(asset.saldoOrig, asset.moeda) + ' (' + f(asset.peso * 100, 1) + '% da carteira) · Piso ' + asset.moeda + ': ' + f(pisoAA * 100, 2) + '% a.a.';
+      sub = asset.classe + ' · Saldo ' + fmtOrig(asset.saldoOrig, asset.moeda) + ' (' + f(asset.peso * 100, 1) + '% da carteira) · Meta: ' + metaLbl + ' a.a.';
     } else {
       titulo = cfg.moeda === 'BRL' ? 'Carteira Brasil (R$)' : cfg.moeda === 'USD' ? 'Carteira EUA (US$)' : 'Carteira Consolidada (R$ + US$)';
       const tot = soma(ativosFilt.map((a) => a.saldoBRL)) || 1;
       const pBR = soma(ativosFilt.filter((a) => a.moeda === 'BRL').map((a) => a.saldoBRL)) / tot;
       const pUS = 1 - pBR;
-      pisoAA = (pBR * cfg.pisoBR + pUS * cfg.pisoUS) / 100;
+      metaRealAA = (pBR * cfg.metaBR + pUS * cfg.metaUS) / 100;
       infM = r.cons[cfg.moeda].inf;
       infNome = 'IPCA/CPI pond.';
+      metaLbl = 'Inflação + ' + f(metaRealAA * 100, 1) + '%';
       retsM = r.cons[cfg.moeda].ret;
-      sub = ativosFilt.length + ' ativos · Piso ponderado: ' + f(pisoAA * 100, 2) + '% a.a. (' + Math.round(pBR * 100) + '% BR · ' + Math.round(pUS * 100) + '% EUA)';
+      sub = ativosFilt.length + ' ativos · Meta ponderada: ' + metaLbl + ' a.a. (' + Math.round(pBR * 100) + '% BR · ' + Math.round(pUS * 100) + '% EUA)';
     }
 
     $('at-hist-title').textContent = titulo;
     $('at-hist-sub').textContent = sub;
     raiz.querySelectorAll('[data-hmode]').forEach((b) => b.classList.toggle('on', b.dataset.hmode === histMode));
 
-    const pisoM = Math.pow(1 + pisoAA, 1 / 12) - 1;
+    const metaRealM = Math.pow(1 + metaRealAA, 1 / 12) - 1;
     const labR = r.mes12.map(mesTxt);
     const sAt = [], sPi = [], sIn = [];
     if (histMode === 'acum') {
       let a = 1, j = 1, inf = 1;
       for (let i = 0; i < r.mes12.length; i++) {
-        if (retsM[i] !== null) a *= (1 + retsM[i]);
-        // piso e inflação só andam nos meses com extrato, para comparar períodos iguais
-        if (retsM[i] !== null) { j *= (1 + pisoM); inf *= (1 + infM[i]); }
+        if (retsM[i] !== null) {
+          a *= (1 + retsM[i]);
+          j *= (1 + (1 + infM[i]) * (1 + metaRealM) - 1);
+          inf *= (1 + infM[i]);
+        }
         sAt.push(retsM.slice(0, i + 1).some((v) => v !== null) ? Math.round((a - 1) * 10000) / 100 : null);
         const tem = sAt[sAt.length - 1] !== null;
         sPi.push(tem ? Math.round((j - 1) * 10000) / 100 : null);
@@ -489,7 +495,7 @@
     } else {
       for (let i = 0; i < r.mes12.length; i++) {
         sAt.push(retsM[i] === null ? null : Math.round(retsM[i] * 10000) / 100);
-        sPi.push(Math.round(pisoM * 10000) / 100);
+        sPi.push(Math.round(((1 + infM[i]) * (1 + metaRealM) - 1) * 10000) / 100);
         sIn.push(Math.round(infM[i] * 10000) / 100);
       }
     }
@@ -504,7 +510,7 @@
           labels: labR,
           datasets: [
             { label: 'Ativo / Carteira', data: sAt, borderColor: C.az, backgroundColor: C.az, borderWidth: 2.5, pointRadius: 3, tension: 0.2, spanGaps: true },
-            { label: 'Piso (' + f(pisoAA * 100, 1) + '% a.a.)', data: sPi, borderColor: TX, backgroundColor: TX, borderWidth: 1.8, pointRadius: 0, tension: 0.1 },
+            { label: 'Meta (' + metaLbl + ')', data: sPi, borderColor: TX, backgroundColor: TX, borderWidth: 1.8, pointRadius: 0, tension: 0.1 },
             { label: infNome, data: sIn, borderColor: C.am, borderWidth: 1.6, borderDash: [4, 3], pointRadius: 0, tension: 0.1 }
           ]
         },
@@ -526,7 +532,7 @@
                   if (sAt[i] === null) return 'Sem extrato fechado neste mês';
                   const sp = sAt[i] - sPi[i];
                   const rl = ((1 + sAt[i] / 100) / (1 + sIn[i] / 100) - 1) * 100;
-                  return 'Acima da inflação: ' + (rl >= 0 ? '+' : '−') + f(Math.abs(rl), 2) + '%\nAcima do piso: ' + (sp >= 0 ? '+' : '−') + f(Math.abs(sp), 2) + ' p.p.';
+                  return 'Ganho real: ' + (rl >= 0 ? '+' : '−') + f(Math.abs(rl), 2) + '%\nVs. meta: ' + (sp >= 0 ? '+' : '−') + f(Math.abs(sp), 2) + ' p.p.';
                 }
               }
             }
@@ -637,93 +643,211 @@
     }
   };
 
-  const renderIA = (r, cfg, sumObj) => {
+  // ---------- integração REAL com o Gemini via Edge Function inv-ia-recomendar ----------
+  async function consultarGemini() {
+    if (aiCarregando) return;
+    const d = dash.data('ativos_ia');
+    if (d.status !== 'ok' || !d.data || !d.data[0]) return;
+    const r = d.data[0];
+    const cfg = getConf();
+    const txt = $('at-ai-regra').value.trim() || REGRA_PADRAO;
+    dash.setParams({ atRegra: txt });
+
+    aiCarregando = true;
+    aiErro = '';
+    dash.redesenhar();
+
+    const ativosFilt = cfg.moeda === 'TODOS' ? r.ativos : r.ativos.filter((a) => a.moeda === cfg.moeda);
+    const tot = soma(ativosFilt.map((a) => a.saldoBRL)) || 1;
+    const pesoBR = soma(ativosFilt.filter((a) => a.moeda === 'BRL').map((a) => a.saldoBRL)) / tot;
+    const pesoUS = 1 - pesoBR;
+    const cs = r.cons[cfg.moeda];
+
+    const payload = {
+      meta_real_br: cfg.metaBR,
+      meta_real_us: cfg.metaUS,
+      pct_sacar: cfg.pctSacar,
+      regra_texto: txt,
+      carteira_resumo: {
+        carteira_selecionada: window.vrCarts().join(', '),
+        moeda_filtro: cfg.moeda,
+        patrimonio_total_brl: Math.round(tot),
+        peso_brasil_pct: Math.round(pesoBR * 1000) / 10,
+        peso_eua_pct: Math.round(pesoUS * 1000) / 10,
+        ptax: r.ptaxAtual,
+        ipca_12m_pct: Math.round(r.ipca12 * 1000) / 10,
+        cpi_12m_pct: Math.round(r.cpi12 * 1000) / 10,
+        rentabilidade_nominal_12m_pct: cs.rentAA !== null ? Math.round(cs.rentAA * 1000) / 10 : null,
+        despesa_mensal_competencia_brl: r.despCompMes ? Math.round(r.despCompMes) : null,
+        despesa_mensal_caixa_brl: r.despCaixaMes ? Math.round(r.despCaixaMes) : null,
+        ativos_atuais: ativosFilt.map((a) => ({
+          id: a.id,
+          nome: a.nome,
+          classe: a.classe,
+          moeda: a.moeda,
+          tipo_provento: a.tipoDiv,
+          saldo_moeda_orig: Math.round(a.saldoOrig),
+          peso_pct: Math.round(a.peso * 1000) / 10,
+          meses_extrato_12m: a.nRets12,
+          nominal_12m_pct: a.nom12 !== null ? Math.round(a.nom12 * 1000) / 10 : null,
+          ganho_real_12m_pct: a.real12 !== null ? Math.round(a.real12 * 1000) / 10 : null,
+          dy_12m_pct: Math.round(a.dy12 * 10000) / 100,
+          proventos_12m_orig: Math.round(a.div12Orig)
+        }))
+      }
+    };
+
+    try {
+      const { data, error } = await window.VDR.sb.functions.invoke('inv-ia-recomendar', { body: payload });
+      if (error) {
+        let detalhe = error.message || String(error);
+        try {
+          if (error.context && typeof error.context.json === 'function') {
+            const j = await error.context.json();
+            if (j && j.erro) detalhe = j.erro;
+          }
+        } catch { /* fallback */ }
+        throw new Error(detalhe);
+      }
+      if (!data || !data.ok || !data.resultado) {
+        throw new Error((data && data.erro) || 'Resposta inesperada do Gemini.');
+      }
+      aiResp = data;
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(aiResp)); } catch { /* sem storage */ }
+    } catch (e) {
+      aiErro = (e && e.message) ? e.message : String(e);
+    } finally {
+      aiCarregando = false;
+      dash.redesenhar();
+    }
+  }
+
+  const renderIA = (r, cfg) => {
     const ta = $('at-ai-regra');
     if (ta.value !== cfg.regraTxt && document.activeElement !== ta) ta.value = cfg.regraTxt;
-    const intent = sumObj.intent;
 
-    const tags = [];
-    if (intent.focaInflacao) tags.push(['Acima da inflação (IPCA/CPI)', 'ok']);
-    if (intent.focaJuros) tags.push(['Acima dos juros (R$/US$)', '']);
-    if (intent.focaCambio) tags.push(['Cuidado: Dólar × Real', 'warn']);
-    if (intent.metaGasto) tags.push(['Meta gasto: ' + fmtBRL(intent.metaGasto) + '/mês', '']);
-    if (!tags.length) tags.push(['Regra personalizada', '']);
-    $('at-ai-tags').replaceChildren(E('span', 'mk-mute', 'Detectado: '), ...tags.map(([t, cls]) => E('span', 'gr-badge' + (cls ? ' ' + cls : ''), t)));
+    const btn = $('at-btn-gemini');
+    btn.disabled = aiCarregando;
+    btn.textContent = aiCarregando ? 'Consultando Gemini…' : '✨ Consultar Gemini (carteira + novos ativos)';
 
-    const maior = r.ativos[0];
-    const brPag = r.ativos.filter((a) => a.moeda === 'BRL' && a.div12Orig > 0);
-    const brPagTot = soma(brPag.map((a) => a.saldoOrig));
-    const brDiv12 = soma(r.cons.BRL.divOrig); // mesmo total do gráfico e da aba Dividendos
-    const brDy = brPagTot > 0 ? brDiv12 / brPagTot : 0;
-    const brRF = r.ativos.filter((a) => a.moeda === 'BRL' && a.div12Orig <= 0);
-    const brRFTot = soma(brRF.map((a) => a.saldoOrig));
+    const status = $('at-ai-status');
+    const out = $('at-ai-out');
+    out.replaceChildren();
 
-    // parecer executivo
-    const vb = $('at-ai-verdict');
-    vb.replaceChildren();
-    vb.append(E('div', 'at-nm', 'Parecer pela sua regra (pisos: ' + f(cfg.pisoBR, 2) + '% em R$ · ' + f(cfg.pisoUS, 2) + '% em US$):'));
-    if (sumObj.spreadAA === null) {
-      vb.append(E('p', 'mk-sub', 'Sem extratos fechados suficientes nesta seleção para emitir parecer numérico.'));
-    } else if (sumObj.spreadAA < 0) {
-      vb.append(E('p', 'at-ai-p', 'Nos últimos 12 meses (sem câmbio), sua carteira rendeu ' + fmtPct(sumObj.rentAA) + ' contra piso ponderado de ' + f(sumObj.pisoAA * 100, 2) + '% (' + fmtPP(sumObj.spreadAA, 2) + '). Pela sua regra de não afetar o valor do dinheiro, o saque liberado do principal é R$ 0/mês — priorize usar o colchão em R$ enquanto reforça ativos com piso real positivo em dólar.'));
-    } else {
-      vb.append(E('p', 'at-ai-p', 'Sua carteira entregou ' + fmtPct(sumObj.rentAA) + ' contra piso ponderado de ' + f(sumObj.pisoAA * 100, 2) + '% (' + fmtPP(sumObj.spreadAA, 2) + ' de excedente = ' + fmtBRL(sumObj.excAno) + '/ano). Usando ' + cfg.pctSacar + '% desse excedente, você libera ' + fmtBRL(sumObj.saqueMes) + '/mês mantendo 100% do poder de compra protegido na linha do tempo.'));
+    if (aiCarregando) {
+      status.className = 'gr-badge warn';
+      status.textContent = 'Analisando sua carteira no Gemini…';
+      out.append(E('div', 'at-ai-verdict', 'O Gemini está analisando seus ativos em R$ e US$ frente às metas IPCA + ' + f(cfg.metaBR, 1) + '% e CPI + ' + f(cfg.metaUS, 2) + '% e selecionando novos ativos que você ainda não tem…'));
+      return;
     }
 
-    const recs = [
-      {
-        tag: 'Dólar × Real (' + Math.round(sumObj.pUS * 100) + '% US$ · ' + Math.round(sumObj.pBR * 100) + '% R$)',
-        cls: 'warn',
-        title: 'Tratar R$ e US$ com pisos independentes e manter colchão em R$',
-        body: 'Ativos em US$ precisam superar CPI (' + fmtPct(r.cpi12, false) + ') e juros americanos (' + f(cfg.pisoUS, 2) + '%), enquanto ativos em R$ respondem a IPCA (' + fmtPct(r.ipca12, false) + ') e juros locais (' + f(cfg.pisoBR, 2) + '%). Hoje você tem ' + fmtBRL(brRFTot) + ' em RF líquida no Brasil; manter 18–24 meses de despesas em R$ evita vender dólares na baixa.',
-        impact: sumObj.despMes > 0 ? 'Colchão ideal (18m): ' + fmtBRL(sumObj.despMes * 18) : 'Evita venda forçada em queda cambial',
-        ids: brRF.map((a) => a.id).slice(0, 3)
-      },
-      maior ? {
-        tag: 'Concentração · ' + f(maior.peso * 100, 1) + '% do patrimônio',
-        cls: maior.nom12 !== null && maior.nom12 < (maior.moeda === 'USD' ? cfg.pisoUS : cfg.pisoBR) / 100 ? 'bad' : 'ok',
-        title: 'Monitorar o maior bloco: ' + maior.nome,
-        body: 'Este ativo representa ' + f(maior.peso * 100, 1) + '% da carteira (' + fmtOrig(maior.saldoOrig, maior.moeda) + ') e rendeu ' + fmtPct(maior.nom12) + ' em 12m (ganho real ' + fmtPct(maior.real12) + '). Em patrimônio dolarizado, incluir uma parcela em TIPS (CPI+) ou Bonds Investment Grade aumenta a previsibilidade acima da inflação.',
-        impact: 'Cada +1 p.p. aqui = ' + fmtBRL(maior.saldoBRL * 0.01) + '/ano',
-        ids: [maior.id]
-      } : null,
-      brPag.length ? {
-        tag: 'FIIs / FI-Infra em R$ · DY ' + f(brDy * 100, 1) + '% a.a.',
-        cls: 'ok',
-        title: 'Reinvestir parte dos proventos em R$ para não corroer o principal',
-        body: 'Seus ' + brPag.length + ' ativos pagadores em R$ somam ' + fmtBRL(brPagTot) + '; o bloco gerou ' + fmtBRL(brDiv12) + ' em 12m, contando os já encerrados (' + f(brDy * 100, 2) + '% sobre a própria base). Como FIIs de papel/infra distribuem a correção do IPCA no cupom, reinvestir ~35% (' + fmtBRL(brDiv12 * 0.35 / 12) + '/mês) preserva o valor real das cotas.',
-        impact: 'Repõe ' + fmtBRL(brDiv12 * 0.35) + '/ano no bloco BR',
-        ids: brPag.map((a) => a.id).slice(0, 4)
-      } : null,
-      sumObj.despMes > 0 ? {
-        tag: 'Taxa de retirada · Custo de vida',
-        cls: (sumObj.despMes * 12 / (r.totalBRL || 1)) <= 0.035 ? 'ok' : 'warn',
-        title: 'Usar banda dinâmica quando o excedente zerar (gasto atual: ' + fmtBRL(sumObj.despMes) + '/mês)',
-        body: 'Sua taxa de retirada atual é de ' + f(sumObj.despMes * 12 / (r.totalBRL || 1) * 100, 1) + '% a.a. Em anos em que o excedente acima do piso ficar zerado, reduzir temporariamente gastos variáveis em 12% baixa a retirada para ' + fmtBRL(sumObj.despMes * 0.88) + '/mês (' + f(sumObj.despMes * 0.88 * 12 / (r.totalBRL || 1) * 100, 1) + '% a.a.).',
-        impact: 'Preserva ' + fmtBRL(sumObj.despMes * 0.12 * 12) + '/ano no principal',
-        ids: r.ativos.slice(0, 2).map((a) => a.id)
-      } : null
-    ].filter(Boolean);
+    if (aiErro) {
+      status.className = 'gr-badge bad';
+      status.textContent = 'Não foi possível consultar o Gemini';
+      const box = E('div', 'at-ai-verdict');
+      box.append(E('div', 'at-nm mk-bad', 'Aviso da integração Gemini'), E('p', 'at-ai-p', aiErro));
+      out.append(box);
+    }
 
-    const grid = $('at-ai-cards');
-    grid.replaceChildren(...recs.map((rec) => {
-      const card = E('div', 'mk-box at-ai-card');
-      card.append(E('span', 'gr-badge' + (rec.cls ? ' ' + rec.cls : ''), rec.tag), E('div', 'at-ai-t', rec.title), E('p', 'at-ai-p', rec.body));
-      const ft = E('div', 'at-ai-ft');
-      ft.append(E('span', 'at-nm', rec.impact));
-      if (rec.ids && rec.ids.length) {
-        const b = E('button', 'mk-pill', 'Destacar ativos ↑'); b.type = 'button';
-        setTip(b, 'Destacar ativos na tabela', 'Marca os ativos desta recomendação na tabela e carrega o histórico do primeiro ativo nos gráficos.');
-        b.addEventListener('click', () => {
-          hlIds = new Set(rec.ids); selAssetId = rec.ids[0]; divMode = 'ASSET';
-          dash.setParams({ atMoeda: 'TODOS', atSec: 'tudo' });
-          $('at-tabela-sec').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        });
-        ft.append(b);
+    if (!aiResp || !aiResp.resultado) {
+      if (!aiErro) {
+        status.className = 'gr-badge';
+        status.textContent = 'Pronto para consultar o Gemini';
       }
-      card.append(ft);
-      return card;
-    }));
+      const empty = E('div', 'at-ai-verdict');
+      empty.append(
+        E('div', 'at-nm', 'Clique em "✨ Consultar Gemini" para gerar recomendações personalizadas'),
+        E('p', 'at-ai-p', 'O Gemini vai analisar sua carteira atual, avaliar a viabilidade de IPCA + ' + f(cfg.metaBR, 1) + '% (R$) e CPI + ' + f(cfg.metaUS, 2) + '% (US$), sugerir ajustes nos ativos atuais e propor 4 a 6 NOVOS ativos em dólar e reais que você ainda não investiu.')
+      );
+      out.append(empty);
+      return;
+    }
+
+    const res = aiResp.resultado;
+    const mu = aiResp.metas_usadas || {};
+    const dt = aiResp.gerado_em ? new Date(aiResp.gerado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    const mudouMeta = (mu.meta_real_br !== undefined && Math.abs(mu.meta_real_br - cfg.metaBR) > 0.05) || (mu.meta_real_us !== undefined && Math.abs(mu.meta_real_us - cfg.metaUS) > 0.05);
+    if (!aiErro) {
+      status.className = 'gr-badge ' + (mudouMeta ? 'warn' : 'ok');
+      status.textContent = (mudouMeta ? 'Metas alteradas — reavalie · ' : '') + 'Gemini (' + (aiResp.modelo || 'gemini') + ')' + (dt ? ' · ' + dt : '');
+    }
+
+    const diag = E('div', 'at-ai-verdict');
+    diag.append(
+      E('div', 'at-nm', 'Diagnóstico do Gemini (Meta: IPCA + ' + f(mu.meta_real_br ?? cfg.metaBR, 1) + '% em R$ · CPI + ' + f(mu.meta_real_us ?? cfg.metaUS, 2) + '% em US$)'),
+      E('p', 'at-ai-p', res.diagnostico || '')
+    );
+    if (res.viabilidade_metas) {
+      const vg = E('div', 'at-ai-grid'); vg.style.marginTop = '10px';
+      const vb = E('div', 'mk-box'); vb.append(E('div', 'at-nm', 'Brasil · Meta IPCA + ' + f(mu.meta_real_br ?? cfg.metaBR, 1) + '%'), E('p', 'at-ai-p', res.viabilidade_metas.brasil || ''));
+      const vu = E('div', 'mk-box'); vu.append(E('div', 'at-nm', 'EUA · Meta CPI + ' + f(mu.meta_real_us ?? cfg.metaUS, 2) + '%'), E('p', 'at-ai-p', res.viabilidade_metas.eua || ''));
+      vg.append(vb, vu);
+      diag.append(vg);
+    }
+    out.append(diag);
+
+    if (Array.isArray(res.novos_ativos) && res.novos_ativos.length) {
+      const hNew = E('div', 'mk-h', 'Novos ativos sugeridos pelo Gemini (que você ainda não tem na carteira)');
+      hNew.style.marginTop = '14px';
+      setTip(hNew, 'Sugestões de novos ativos pelo Gemini', 'Ativos/ETFs/títulos sugeridos pelo Gemini para aproximar sua carteira das metas reais em US$ e R$.');
+      out.append(hNew);
+      const gNew = E('div', 'at-ai-grid');
+      res.novos_ativos.forEach((nv) => {
+        const card = E('div', 'mk-box at-ai-card');
+        const topo = E('div', 'gr-head');
+        topo.append(
+          E('span', 'gr-badge ' + (nv.moeda === 'USD' ? 'warn' : 'ok'), (nv.moeda === 'USD' ? 'US$' : 'R$') + ' · ' + (nv.classe || '')),
+          E('span', 'gr-badge', nv.retorno_real_esperado || '')
+        );
+        card.append(
+          topo,
+          E('div', 'at-ai-t', (nv.nome || '') + (nv.ticker_exemplo ? ' (' + nv.ticker_exemplo + ')' : '')),
+          E('p', 'at-ai-p', nv.porque_encaixa || ''),
+          E('div', 'at-sm', 'Renda & IR: ' + (nv.como_gera_renda || '—')),
+          E('div', 'at-sm', 'Risco principal: ' + (nv.risco_principal || '—'))
+        );
+        const ft = E('div', 'at-ai-ft');
+        ft.append(E('span', 'at-nm', 'Alocação sugerida: ' + (nv.alocacao_sugerida || '—')));
+        card.append(ft);
+        setTip(card, (nv.nome || 'Novo ativo') + ' · ' + (nv.moeda || ''), 'Retorno real estimado: ' + (nv.retorno_real_esperado || '—') + '. ' + (nv.como_gera_renda || ''), 'Risco: ' + (nv.risco_principal || '—'));
+        gNew.append(card);
+      });
+      out.append(gNew);
+    }
+
+    if (Array.isArray(res.ajustes_carteira) && res.ajustes_carteira.length) {
+      const hAj = E('div', 'mk-h', 'Ajustes sugeridos na carteira atual');
+      hAj.style.marginTop = '14px';
+      out.append(hAj);
+      const gAj = E('div', 'at-ai-grid');
+      res.ajustes_carteira.forEach((aj) => {
+        const cls = aj.prioridade === 'alta' ? 'bad' : aj.prioridade === 'media' ? 'warn' : 'ok';
+        const card = E('div', 'mk-box at-ai-card');
+        card.append(E('span', 'gr-badge ' + cls, aj.tag || 'Ajuste'), E('div', 'at-ai-t', aj.titulo || ''), E('p', 'at-ai-p', aj.explicacao || ''));
+        const ft = E('div', 'at-ai-ft');
+        ft.append(E('span', 'at-nm', aj.impacto || ''));
+        const idsValidos = (aj.ativo_ids || []).filter((id) => r.ativos.some((a) => a.id === id));
+        if (idsValidos.length) {
+          const b = E('button', 'mk-pill', 'Destacar ativos ↑'); b.type = 'button';
+          b.addEventListener('click', () => {
+            hlIds = new Set(idsValidos); selAssetId = idsValidos[0]; divMode = 'ASSET';
+            dash.setParams({ atMoeda: 'TODOS', atSec: 'tudo' });
+            $('at-tabela-sec').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+          ft.append(b);
+        }
+        card.append(ft);
+        gAj.append(card);
+      });
+      out.append(gAj);
+    }
+
+    if (res.plano_retirada) {
+      const pl = E('div', 'at-ai-verdict'); pl.style.marginTop = '12px';
+      pl.append(E('div', 'at-nm', 'Plano prático de retirada (preservando R$ e US$)'), E('p', 'at-ai-p', res.plano_retirada));
+      out.append(pl);
+    }
+    out.append(E('div', 'mk-foot', 'Análise gerada por IA (Gemini) para apoio à decisão — não constitui recomendação regulada de valores mobiliários.'));
   };
 
   dash.draw('atTela', () => {
@@ -731,7 +855,6 @@
     const cfg = getConf();
     const carts = window.vrCarts();
 
-    // sincroniza botões Quem, Mostrar e Moeda (mesmo estilo do print!)
     raiz.querySelectorAll('[data-quem]').forEach((b) => { const on = carts.length === 1 && carts[0] === b.dataset.quem; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     raiz.querySelectorAll('[data-asec]').forEach((b) => { const on = b.dataset.asec === cfg.sec; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     raiz.querySelectorAll('[data-amoeda]').forEach((b) => { const on = b.dataset.amoeda === cfg.moeda; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -750,10 +873,10 @@
 
     const r = d.data[0];
     const ativosFilt = cfg.moeda === 'TODOS' ? r.ativos : r.ativos.filter((a) => a.moeda === cfg.moeda);
-    const sumObj = renderRegra(r, cfg, ativosFilt);
+    renderRegra(r, cfg, ativosFilt);
     renderTabela(r, cfg, ativosFilt);
     renderGraficos(r, cfg, ativosFilt);
-    renderIA(r, cfg, sumObj);
+    renderIA(r, cfg);
   });
 
   // eventos dos controles
@@ -780,36 +903,20 @@
     if (divMode === 'ASSET') divMode = getConf().moeda === 'USD' ? 'USD' : getConf().moeda === 'BRL' ? 'BRL' : 'BOTH';
     dash.redesenhar();
   });
-  $('at-in-br').addEventListener('input', (e) => dash.setParams({ atPisoBR: parseFloat(e.target.value) }));
-  $('at-in-us').addEventListener('input', (e) => dash.setParams({ atPisoUS: parseFloat(e.target.value) }));
+  $('at-in-br').addEventListener('input', (e) => dash.setParams({ atMetaBR: parseFloat(e.target.value) }));
+  $('at-in-us').addEventListener('input', (e) => dash.setParams({ atMetaUS: parseFloat(e.target.value) }));
   $('at-in-pct').addEventListener('input', (e) => dash.setParams({ atPctSacar: parseInt(e.target.value, 10) }));
-  $('at-preset-inf').addEventListener('click', () => {
-    const d = dash.data('ativos_ia'); const r = d.status === 'ok' && d.data && d.data[0];
-    const br = r ? Math.max(4, Math.min(15, Math.round(r.ipca12 * 400) / 4)) : 4.25;
-    const us = r ? Math.max(2.5, Math.min(6.5, Math.round(r.cpi12 * 400) / 4)) : 3.0;
-    dash.setParams({ atPisoBR: br, atPisoUS: us });
-  });
-  $('at-preset-jur').addEventListener('click', () => dash.setParams({ atPisoBR: 12.0, atPisoUS: 4.25 }));
+  $('at-ai-meta-br').addEventListener('change', (e) => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0 && v <= 20) dash.setParams({ atMetaBR: v }); });
+  $('at-ai-meta-us').addEventListener('change', (e) => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0 && v <= 15) dash.setParams({ atMetaUS: v }); });
+  $('at-preset-meta').addEventListener('click', () => dash.setParams({ atMetaBR: 8.0, atMetaUS: 2.0 }));
+  $('at-preset-cons').addEventListener('click', () => dash.setParams({ atMetaBR: 6.0, atMetaUS: 1.5 }));
+  $('at-preset-inf').addEventListener('click', () => dash.setParams({ atMetaBR: 0.0, atMetaUS: 0.0 }));
 
   raiz.querySelectorAll('[data-preset-regra]').forEach((b) => b.addEventListener('click', () => {
     const txt = b.dataset.presetRegra;
     $('at-ai-regra').value = txt;
-    dash.setParams({ atRegra: txt, atPisoBR: parseFloat(b.dataset.pbr), atPisoUS: parseFloat(b.dataset.pus) });
+    dash.setParams({ atRegra: txt, atMetaBR: parseFloat(b.dataset.mbr), atMetaUS: parseFloat(b.dataset.mus) });
   }));
-  $('at-btn-sync').addEventListener('click', () => {
-    const txt = $('at-ai-regra').value.trim() || REGRA_PADRAO;
-    const intent = parseRegra(txt);
-    const upd = { atRegra: txt };
-    if (intent.focaInflacao && !intent.focaJuros) { upd.atPisoBR = 4.25; upd.atPisoUS = 3.0; }
-    else if (intent.focaJuros) { upd.atPisoBR = 12.0; upd.atPisoUS = 4.25; }
-    if (intent.metaPct) upd.atPctSacar = intent.metaPct;
-    dash.setParams(upd);
-  });
-  $('at-btn-reaval').addEventListener('click', () => {
-    const txt = $('at-ai-regra').value.trim() || REGRA_PADRAO;
-    dash.setParams({ atRegra: txt });
-    const b = $('at-btn-reaval'); b.textContent = '✓ Regra aplicada';
-    setTimeout(() => { b.textContent = '↻ Reavaliar com a regra atual'; }, 1300);
-  });
+  $('at-btn-gemini').addEventListener('click', consultarGemini);
   if (escuro.addEventListener) escuro.addEventListener('change', () => dash.redesenhar());
 })();
