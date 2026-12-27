@@ -59,7 +59,13 @@
     const [ys, ms] = sel.split('-').map(Number);
     const ant = window.vrMeses(sel, '3m')[1];
     let proj = null, diaHoje = null;
-    if (sel === atual) { const h = new Date(); diaHoje = h.getDate(); const dm = new Date(ys, ms, 0).getDate(); proj = totMes(sel) / diaHoje * dm; }
+    if (sel === atual) {
+      const h = new Date();
+      const dm = new Date(ys, ms, 0).getDate();
+      const ultDiaDado = todas.filter((r) => r.mes === sel).reduce((mx, r) => Math.max(mx, Number(r.iso.slice(8, 10)) || 0), 0);
+      diaHoje = ultDiaDado > 0 ? Math.min(ultDiaDado, h.getDate()) : h.getDate();
+      proj = totMes(sel) / diaHoje * dm;
+    }
     const doze = window.vrMeses(sel === atual ? ant : sel, '12m').map(totMes).filter((v) => v > 0);
     const ultData = todas.reduce((m, r) => (r.iso > m ? r.iso : m), '');
 
@@ -176,7 +182,7 @@
     const ate = r.ultData ? ' · dado até ' + r.ultData.slice(8, 10) + '/' + r.ultData.slice(5, 7) : '';
     if (r.per === 'mes') el.append(card('Gasto em ' + mesLongo(r.sel), brl(r.mesSel), r.sel === r.atual ? 'mês em andamento' + ate : 'mês fechado'));
     else el.append(card('Gasto no período', brl(r.totPer), r.jan.length + ' meses · média ' + brl(r.medPer) + '/mês'));
-    el.append(r.proj !== null ? card('Projeção de ' + mesLongo(r.sel), brl(r.proj), 'ritmo ' + brl(r.mesSel / r.diaHoje) + '/dia') : card('Gasto em ' + mesLongo(r.sel), brl(r.mesSel), 'mês selecionado'));
+    el.append(r.proj !== null ? card('Projeção de ' + mesLongo(r.sel), brl(r.proj), 'ritmo ' + brl(r.mesSel / r.diaHoje) + '/dia (até dia ' + r.diaHoje + ')') : card('Gasto em ' + mesLongo(r.sel), brl(r.mesSel), 'mês selecionado'));
     el.append(card('Mês anterior', brl(r.mesAnt), mesLongo(r.ant)));
     el.append(card('Média 12 meses', r.med12 === null ? '—' : brl(r.med12), r.n12 ? 'meses fechados com dado: ' + r.n12 : 'sem meses fechados'));
   });

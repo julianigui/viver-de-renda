@@ -72,19 +72,23 @@ window.vrPonte = function (resumo, inflacao, fluxo, orcamento, lancamentos, sel,
   });
   mov_itens.sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
   const fim_real = inicio + ganhos + perda_inf + movim;
-  // taxa de retirada: gasto médio mensal (conta + cartões) x 12 / patrimônio
+  // taxa de retirada: gasto médio mensal (conta + cartões, só meses fechados) x 12 / patrimônio
+  const atual = window.vrMesAtual();
   const porMes = {}; fluxo.filter((r) => r.mes <= sel && (r.tipo === 'Despesa' || r.tipo === 'Fatura cartão')).forEach((r) => { porMes[r.mes] = (porMes[r.mes] || 0) - r.valor; });
-  const ult12 = window.vrMeses(sel, '12m');
-  const vals = Object.entries(porMes).filter(([m, v]) => ult12.includes(m) && v > 0).map(([, v]) => v);
+  const ref12 = sel === atual ? antes(sel) : sel;
+  const ult12 = window.vrMeses(ref12, '12m');
+  let vals = Object.entries(porMes).filter(([m, v]) => ult12.includes(m) && m < atual && v > 0).map(([, v]) => v);
+  if (!vals.length) vals = Object.entries(porMes).filter(([m, v]) => window.vrMeses(sel, '12m').includes(m) && v > 0).map(([, v]) => v);
   const orc = orcamento[0] ? orcamento[0].orcamento_mensal : null;
   const gasto_medio = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : (fluxo.length ? orc : null);
+  const gasto_meses = vals.length;
   // mês sem extrato de nenhuma conta (ex.: mês corrente): valorização, inflação e movimentações ficam '—' (não 0)
   const semExt = !lc.some((r) => r.mes === sel && !r.sint);
   if (semExt && per === 'mes') {
     return [{ mes_inv_txt: txt(fimInv), real_txt: 'real no mês', inicio_data: fimMes(iniInv), fim_data: fimMes(sel), inicio, inicio_brl: pat(iniInv, 'BRL'), inicio_usd: pat(iniInv, 'USD'),
       ganhos: null, ganhos_brl: null, ganhos_usd: null, rent: null, perda_inf: null, perda_brl: null, perda_usd: null, ipca: null, cpi: null,
       entradas, saidas, aportes_fora, movim: null, mov_itens: [], fim_real: patrimonio, jan_inv: janInv, ini_inv: iniInv, fim_inv: fimInv, fim_data_inv: fimMes(fimInv), fim_est: true, sem_extrato: true,
-      patrimonio, fora_ponte: null, renda_real: null, real_pct: null, gasto_medio, taxa: patrimonio && gasto_medio ? gasto_medio * 12 / patrimonio : null, cobertura: null }];
+      patrimonio, fora_ponte: null, renda_real: null, real_pct: null, gasto_medio, gasto_meses, taxa: patrimonio && gasto_medio ? gasto_medio * 12 / patrimonio : null, cobertura: null }];
   }
   return [{
     mes_inv_txt: per === 'mes' ? txt(fimInv) : txt(janInv[0]) + ' a ' + txt(fimInv),
@@ -96,7 +100,7 @@ window.vrPonte = function (resumo, inflacao, fluxo, orcamento, lancamentos, sel,
     entradas, saidas, aportes_fora, movim, mov_itens, fim_real, jan_inv: janInv, ini_inv: iniInv, fim_inv: fimInv, fim_data_inv: fimMes(fimInv), fim_est: estEm(sel), sem_extrato: semExt,
     patrimonio, fora_ponte: patrimonio - fim_real,
     renda_real, real_pct: inicio ? renda_real / inicio : null,
-    gasto_medio, taxa: patrimonio && gasto_medio ? gasto_medio * 12 / patrimonio : null,
+    gasto_medio, gasto_meses, taxa: patrimonio && gasto_medio ? gasto_medio * 12 / patrimonio : null,
     cobertura: gasto_medio ? renda_real / (gasto_medio * janInv.length) : null
   }];
 };
@@ -198,11 +202,15 @@ dash.calc('carteiras_mensal', { inputs: ['lancamentos', 'posicoes', 'inflacao'],
     c.est[r.mes] = (c.est[r.mes] || 0) + r.valor;
   });
   const lista = Object.values(contas);
+  const semLanc = (m) => !lanc.some((r) => r.mes === m);
+  const temPos = (tit, moeda, m) => lista.some((x) => x.titular === tit && x.moeda === moeda && x.est[m] !== undefined);
   const ultimo = (c, m) => { for (let k = 1; k <= 3; k++) { const mm = ant(m, k); if (c.of[mm] !== undefined) return c.of[mm]; if (c.est[mm] !== undefined) return c.est[mm]; } return undefined; };
   const temDado = (cs, m) => cs.some((c) => Object.keys(c.of).concat(Object.keys(c.est)).some((x) => x >= m && x <= sel));
   const valor = (c, m, cs) => {
     if (c.of[m] !== undefined) { const x = c.lm[m]; return { v: c.of[m], est: !!c.est[m + '!'], g: x ? x.g : undefined, b: x ? x.b : undefined, mov: x ? x.mov : undefined }; }
     if (c.est[m] !== undefined) return { v: c.est[m], est: true };
+    // mês sem extrato mas já com posições diárias desse titular+moeda: conta ausente saiu/foi substituída (evita dupla contagem)
+    if (semLanc(m) && temPos(c.titular, c.moeda, m)) return null;
     const u = ultimo(c, m);
     if (u && temDado(cs, m)) return { v: u, est: true };
     return null;
@@ -244,7 +252,7 @@ dash.calc('carteiras_mensal', { inputs: ['lancamentos', 'posicoes', 'inflacao'],
   return out;
 }});
 
-dash.calc('div_resumo', { inputs: ['dividendos', 'lancamentos', 'ponte'], fn: (div, lanc, ponte) => {
+dash.calc('div_resumo', { inputs: ['dividendos', 'lancamentos', 'ponte', 'posicoes'], fn: (div, lanc, ponte, posicoes) => {
   const p = dash.params(); const sel = p.mes || window.vrMesAtual(); const per = p.periodo || 'mes';
   const nomes = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const txt = (m) => nomes[Number(m.slice(5)) - 1] + '/' + m.slice(0, 4);
@@ -255,6 +263,9 @@ dash.calc('div_resumo', { inputs: ['dividendos', 'lancamentos', 'ponte'], fn: (d
   const rows = div.filter((r) => okT(r.titular) && r.mes <= sel && (r.moeda === 'USD' ? 'USD' : 'BRL') === mo).map((r) => Object.assign({}, r, { tn: tipoNome(r.tipo) }));
   const soma = (xs) => xs.reduce((s, r) => s + (r[campo] || 0), 0);
   const smap = {}; lanc.forEach((x) => { const o = (smap[x.id] = smap[x.id] || {}); o[x.mes] = (o[x.mes] || 0) + x.saldo_final; });
+  // fallback em posições para ativos novos no mês em andamento (ex.: PCIP11)
+  const pmap = {}; (posicoes || []).forEach((q) => { const id = q.id === 'G-IMIA-OUTRAS' ? 'G-IMIA-LSJ' : q.id; const o = (pmap[id] = pmap[id] || {}); o[q.mes] = (o[q.mes] || 0) + (q.valor || 0); });
+  Object.keys(pmap).forEach((id) => { const o = (smap[id] = smap[id] || {}); Object.keys(pmap[id]).forEach((m) => { if (!o[m] && pmap[id][m] > 0) o[m] = pmap[id][m]; }); });
   const saldoEm = (id, m) => { const s = smap[id]; if (!s) return null; const ks = Object.keys(s).filter((k) => k <= m && s[k] > 0).sort(); return ks.length ? s[ks[ks.length - 1]] : null; };
   const ult = {}; rows.forEach((r) => { const k = r.titular + '|' + r.tn; if (!ult[k] || r.mes > ult[k]) ult[k] = r.mes; });
   const pendente = (m) => Object.keys(ult).some((k) => ult[k] < m);
@@ -266,7 +277,7 @@ dash.calc('div_resumo', { inputs: ['dividendos', 'lancamentos', 'ponte'], fn: (d
   const quem = ['Gui', 'Roberta', 'Beatriz'].filter((t) => no12.some((r) => r.titular === t));
   const por_mes = mes12.map((m) => { const v = {}; tipos.forEach((t) => { v[t] = soma(no12.filter((r) => r.mes === m && r.tn === t)); }); const q = {}; quem.forEach((t) => { q[t] = soma(no12.filter((r) => r.mes === m && r.titular === t)); }); return { mes: m, txt: txt(m), quemv: q, valores: v, total: soma(no12.filter((r) => r.mes === m)), parcial: pendente(m) }; });
   const ids = {}; no12.forEach((r) => { if (!ids[r.id]) ids[r.id] = []; ids[r.id].push(r); });
-  const saldoDe = (id) => { const lim = m3.length ? m3[m3.length - 1] : sel; const xs = lanc.filter((x) => x.id === id && x.mes <= lim).sort((a, b) => (a.mes < b.mes ? -1 : 1)); const x = xs[xs.length - 1]; return x && x.saldo_final > 0 ? x.saldo_final : null; };
+  const saldoDe = (id) => { const lim = m3.length ? m3[m3.length - 1] : sel; return saldoEm(id, lim) || saldoEm(id, sel); };
   const ativos = Object.keys(ids).map((id) => {
     const rs = ids[id].slice().sort((a, b) => { const da = a.data.split('/').reverse().join(''), db = b.data.split('/').reverse().join(''); return da < db ? 1 : -1; });
     const f = rs[0]; const grupo = f.titular + '|' + f.tn;
@@ -281,8 +292,9 @@ dash.calc('div_resumo', { inputs: ['dividendos', 'lancamentos', 'ponte'], fn: (d
   const ultId = {}; lanc.filter((x) => x.moeda === mo && okT(x.titular) && x.mes <= sel && x.saldo_final > 0).forEach((x) => { if (!ultId[x.id] || x.mes > ultId[x.id].mes) ultId[x.id] = x; });
   const patMo = Object.values(ultId).filter((x) => x.mes >= mes12[8]).reduce((s, x) => s + x.saldo_final, 0);
   const doze_total = soma(no12);
+  const doze_todas_brl = div.filter((r) => okT(r.titular) && mes12.includes(r.mes)).reduce((s, r) => s + (r.brl || 0), 0);
   const rotulo = per === 'mes' ? 'Recebido em ' + txt(sel) : per === 'ano' ? 'Recebido em ' + sel.slice(0, 4) : 'Recebido em ' + (({ '3m': '3 meses', '6m': '6 meses' })[per] || '12 meses');
-  return [{ rotulo, per_total: soma(rows.filter((r) => mesPer.includes(r.mes))), n_pag: rows.filter((r) => mesPer.includes(r.mes)).length, doze_total, media12: doze_total / 12, patrimonio: patMo || null, mo, doze_brl: no12.reduce((s, r) => s + (r.brl || 0), 0), gasto_medio: pn.gasto_medio || null, tipos, quem, por_mes, ativos, mapa, mes12, m3_txt: m3.length ? txt(m3[0]) + ' a ' + txt(m3[m3.length - 1]) : '', pend, completos_ate: completos.length ? txt(completos[completos.length - 1]) : '' }];
+  return [{ rotulo, per_total: soma(rows.filter((r) => mesPer.includes(r.mes))), n_pag: rows.filter((r) => mesPer.includes(r.mes)).length, doze_total, media12: doze_total / 12, media12_total_brl: doze_todas_brl / 12, patrimonio: patMo || null, mo, doze_brl: no12.reduce((s, r) => s + (r.brl || 0), 0), gasto_medio: pn.gasto_medio || null, gasto_meses: pn.gasto_meses || 0, tipos, quem, por_mes, ativos, mapa, mes12, m3_txt: m3.length ? txt(m3[0]) + ' a ' + txt(m3[m3.length - 1]) : '', pend, completos_ate: completos.length ? txt(completos[completos.length - 1]) : '' }];
 }});
 
 dash.calc('cards', { inputs: ['lancamentos', 'fluxo', 'dividendos', 'inflacao', 'posicoes'], fn: (lanc, fluxo, div, inflacao, posicoes) => {
@@ -300,8 +312,8 @@ dash.calc('cards', { inputs: ['lancamentos', 'fluxo', 'dividendos', 'inflacao', 
     const u = {}; lc.forEach((r) => { if (r.mes <= m && r.mes >= ant(m, 3) && (!u[r.id] || r.mes > u[r.id].mes)) u[r.id] = r; });
     if (semLanc(m)) {
       const por = {}; posicoes.filter((q) => q.mes === m && PREF[q.id.charAt(0)] && okT(PREF[q.id.charAt(0)])).forEach((q) => { const id = q.id === 'G-IMIA-OUTRAS' ? 'G-IMIA-LSJ' : q.id; (por[id] = por[id] || { id, moeda: q.moeda, v: 0 }).v += q.valor || 0; });
-      const donos = new Set(Object.keys(por).map((id) => id.charAt(0)));
-      Object.keys(u).forEach((id) => { if (donos.has(id.charAt(0)) && !por[id]) delete u[id]; }); // ativo que saiu da carteira (ex.: FII liquidado)
+      const donos = new Set(Object.values(por).map((q) => q.id.charAt(0) + '|' + q.moeda));
+      Object.keys(u).forEach((id) => { if (donos.has(id.charAt(0) + '|' + u[id].moeda) && !por[id]) delete u[id]; }); // ativo que saiu da carteira (ex.: FII liquidado)
       Object.values(por).forEach((q) => { u[q.id] = Object.assign({}, u[q.id] || { id: q.id, moeda: q.moeda, titular: PREF[q.id.charAt(0)] }, { mes: m, saldo_final: q.v, estimativa: true }); });
     }
     return Object.values(u);
@@ -310,7 +322,7 @@ dash.calc('cards', { inputs: ['lancamentos', 'fluxo', 'dividendos', 'inflacao', 
   const movFluxo = (m) => {
     if (!semLanc(m)) return [];
     const g = {}; window.vrFx(fluxo, 'conta').filter((r) => r.mes === m && (r.tipo === 'Resgate investimento' || r.tipo === 'Aplicação')).forEach((r) => { const k = r.data + '|' + r.categoria; g[k] = (g[k] || 0) - r.valor; });
-    return Object.values(g).map((v) => ({ v, ext: false })).filter((x) => Math.abs(x.v) >= 1);
+    return Object.values(g).map((v) => ({ mes: m, v, ext: false })).filter((x) => Math.abs(x.v) >= 1);
   };
   const dv = div.filter((r) => okT(r.titular) && jan.includes(r.mes));
   const soma = (xs) => xs.reduce((s, x) => s + x.v, 0);
@@ -318,28 +330,38 @@ dash.calc('cards', { inputs: ['lancamentos', 'fluxo', 'dividendos', 'inflacao', 
     const pat = (m) => saldos(m).filter((r) => r.moeda === moeda).reduce((s, r) => s + r.saldo_final, 0);
     const est = (m) => saldos(m).some((r) => r.moeda === moeda && (r.mes !== m || r.estimativa) && r.saldo_final > 0);
     const a = pat(ini), b = pat(sel);
-    const liq = lc.filter((r) => jan.includes(r.mes) && r.moeda === moeda).map((r) => ({ v: (r.aportes || 0) - (r.resgates || 0), ext: !!window.VR_ORIGEM[r.id + '|' + r.mes] })).filter((x) => Math.abs(x.v) >= 1)
+    const liq = lc.filter((r) => jan.includes(r.mes) && r.moeda === moeda).map((r) => ({ mes: r.mes, v: (r.aportes || 0) - (r.resgates || 0), ext: !!window.VR_ORIGEM[r.id + '|' + r.mes] })).filter((x) => Math.abs(x.v) >= 1);
     if (moeda === 'BRL') jan.forEach((m) => liq.push(...movFluxo(m)));
-    const neg = -soma(liq.filter((x) => x.v < 0));
-    const ext = soma(liq.filter((x) => x.v > 0 && x.ext));
-    const outras = soma(liq.filter((x) => x.v > 0 && !x.ext));
-    const transf = Math.min(outras, neg);
+    // compensa trocas entre aplicações mês a mês (não anula saque de um mês com aporte de outro)
+    let saques = 0, n_saq = 0, entradas = 0, n_ent = 0;
+    jan.forEach((m) => {
+      const lm = liq.filter((x) => x.mes === m);
+      const negM = -soma(lm.filter((x) => x.v < 0));
+      const extM = soma(lm.filter((x) => x.v > 0 && x.ext));
+      const outM = soma(lm.filter((x) => x.v > 0 && !x.ext));
+      const trM = Math.min(outM, negM);
+      const saqM = negM - trM;
+      const entOutM = outM - trM;
+      const entM = extM + entOutM;
+      if (saqM >= 0.5) { saques += saqM; n_saq += lm.filter((x) => x.v < 0).length; }
+      if (entM >= 0.5) { entradas += entM; n_ent += lm.filter((x) => x.v > 0 && (x.ext || entOutM >= 0.5)).length; }
+    });
     const pv = dv.filter((r) => (moeda === 'USD' ? r.moeda === 'USD' : r.moeda !== 'USD'));
     // juros/dividendos capitalizados ficam dentro do saldo: saem da variação para não contar duas vezes (já aparecem em Proventos)
     const cap = pv.filter((r) => /capitaliz/i.test(r.fonte || '')).reduce((s, r) => s + (r.valor || 0), 0);
     const g = b - a - soma(liq) - cap;
     return { ini: a, fim: b, ini_est: est(ini), fim_est: est(sel), g, pct: a ? g / a : null,
-      saques: neg - transf, n_saq: liq.filter((x) => x.v < 0).length, entradas: ext + outras - transf, n_ent: liq.filter((x) => x.v > 0 && x.ext).length,
+      saques, n_saq, entradas, n_ent,
       prov: pv.reduce((s, r) => s + (r.valor || 0), 0), prov_brl: pv.reduce((s, r) => s + (r.brl || 0), 0), n_prov: pv.length };
   };
   const brl = secao('BRL'), usd = secao('USD');
   fluxo = window.vrFx(fluxo, 'conta');
-  // Vida: só entram meses que têm extrato da conta. Despesas e proventos usam os MESMOS meses, para a % ser justa.
+  // Vida: só entram meses que têm extrato da conta. Despesas = custo de vida (sem aportes), alinhado à Ponte.
   const mesesFx = jan.filter((m) => fluxo.some((r) => r.mes === m));
   const nomesM = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const tM = (m) => nomesM[Number(m.slice(5)) - 1] + '/' + m.slice(2, 4);
   const f = fluxo.filter((r) => mesesFx.includes(r.mes));
-  const desp = -f.filter((r) => r.tipo === 'Despesa' || r.tipo === 'Fatura cartão' || r.tipo === 'Aporte investimento').reduce((s, r) => s + r.valor, 0);
+  const desp = -f.filter((r) => r.tipo === 'Despesa' || r.tipo === 'Fatura cartão').reduce((s, r) => s + r.valor, 0);
   const dvF = dv.filter((r) => mesesFx.includes(r.mes));
   const prov_total = dvF.reduce((s, r) => s + (r.brl || 0), 0);
   const fx_n = mesesFx.length, fx_parcial = fx_n < jan.length;

@@ -113,5 +113,88 @@ if (gr.status === 'ok') {
 dash.setParams({ carteira: 'Beatriz' }); gr = dash.data('graficos');
 confere('graficos sem dados da pessoa não quebra', gr.status === 'ok' && gr.data[0].pat === null && !gr.data[0].cols.length, JSON.stringify(gr));
 
+// ---------- testes das correções de consistência e novos gráficos ----------
+// 1. carteiras_mensal não duplica ativo liquidado/substituído quando há posições do mês
+dash.carregar(dados);
+dash.setParams({ carteira: 'Gui', mes: hojeMes, periodo: 'mes' });
+const cm = dash.data('carteiras_mensal');
+const guiBrl = cm.status === 'ok' && cm.data.find((x) => x.carteira === 'Gui' && x.moeda === 'BRL');
+const dezCel = guiBrl && guiBrl.cel[guiBrl.cel.length - 1];
+confere('carteiras_mensal dez/26 não soma ativo liquidado OLD11 (418 mil)', dezCel && perto(dezCel.v, 418000), dezCel && dezCel.v);
+
+// 2. div_resumo usa posições como fallback de saldo para DY do mês corrente
+const dadosDivPos = Object.assign({}, dados, {
+  dividendos: [Object.assign(D('15/12/2026', 550), { id: 'G-ITBR-NEW11', ativo: 'NEW11' })]
+});
+dash.carregar(dadosDivPos);
+dash.setParams({ carteira: 'Gui', mes: hojeMes, periodo: 'mes', moeda: 'BRL' });
+const dv = dash.data('div_resumo');
+const dyNew = dv.status === 'ok' && dv.data[0].ativos[0] && dv.data[0].ativos[0].dy[11];
+confere('div_resumo calcula DY de ativo novo em posições (550 / 55.000 = 1%)', dyNew && Math.abs(dyNew - 0.01) < 0.0001, dyNew);
+
+// 3. cards 12m compensa transferências mês a mês (não zera saque de um mês com entrada de outro) e exclui Aporte das Despesas
+const dados12 = {
+  resumo: [], inflacao: [{ mes: '2026-10', ptax: 5.5 }, { mes: '2026-11', ptax: 5.5 }, { mes: '2026-12', ptax: 5.5 }],
+  cartao: [], orcamento: [{ orcamento_mensal: 1000 }], posicoes: [], dividendos: [],
+  lancamentos: [
+    Object.assign(L('G-ITBR-A', 100000, 0), { mes: '2026-09' }),
+    Object.assign(L('G-ITBR-A', 150000, 0), { mes: '2026-10', aportes: 50000, si: 100000 }),
+    Object.assign(L('G-ITBR-A', 130000, 20000), { mes: '2026-11', si: 150000 })
+  ],
+  fluxo: [
+    FX('10/10/2026', -2000, 'PIX', 'Casa'),
+    FX('10/11/2026', -3000, 'PIX', 'Casa'),
+    Object.assign(FX('11/11/2026', -25000, 'PIX', 'Aporte Liquide'), { tipo: 'Aporte investimento' }),
+    FX('10/12/2026', -500, 'PIX', 'Casa')
+  ]
+};
+dash.carregar(dados12);
+dash.setParams({ carteira: 'Gui', mes: hojeMes, periodo: '12m' });
+const c12 = dash.data('cards');
+confere('cards 12m preserva saque de nov (20 mil) e entrada de out (50 mil) sem anular entre meses',
+  c12.status === 'ok' && perto(c12.data[0].brl.saques, 20000) && c12.data[0].brl.n_saq === 1 && perto(c12.data[0].brl.entradas, 50000) && c12.data[0].brl.n_ent === 1,
+  c12.status === 'ok' && JSON.stringify(c12.data[0].brl));
+confere('cards Vida Despesas exclui Aporte investimento (5.500, não 30.500)', c12.status === 'ok' && perto(c12.data[0].desp, 5500), c12.status === 'ok' && c12.data[0].desp);
+
+// 4. ponte exclui mês atual em andamento da média de gastos do termômetro
+const pt12 = dash.data('ponte');
+confere('ponte gasto_medio usa só meses fechados (out 2k + nov 3k => 2.500/mês, ignora dez parcial)',
+  pt12.status === 'ok' && perto(pt12.data[0].gasto_medio, 2500) && pt12.data[0].gasto_meses === 2,
+  pt12.status === 'ok' && pt12.data[0].gasto_medio + ' / ' + pt12.data[0].gasto_meses);
+
+// 5. despesas projeção usa o último dia com lançamento no mês corrente (não diaHoje futuro)
+dash.setParams({ carteira: 'Gui', mes: hojeMes, periodo: 'mes', dforma: 'todas' });
+const dpProj = dash.data('despesas');
+confere('despesas projecao usa dia 10 (último dado) e projeta 500/10*31 = 1.550',
+  dpProj.status === 'ok' && dpProj.data[0].diaHoje === 10 && perto(dpProj.data[0].proj, 1550),
+  dpProj.status === 'ok' && dpProj.data[0].diaHoje + ' / ' + dpProj.data[0].proj);
+
+// 6. novos gráficos em graficos: sust (ganho real × retirada) e dest (para onde foi o rendimento)
+const Rr = (mes, moeda, pat, ganho, rendaReal, mov) => ({ mes, moeda, patrimonio: pat, ganho, renda_real: rendaReal, aportes_ret: mov || 0, carteira: 'Gui' });
+dash.carregar({
+  inflacao: [{ mes: '2026-08', ptax: 5.5 }, { mes: '2026-09', ptax: 5.5 }, { mes: '2026-10', ptax: 5.5 }, { mes: '2026-11', ptax: 5.5 }],
+  orcamento: [{ orcamento_mensal: 1000 }], posicoes: [], dividendos: [],
+  resumo: [
+    Rr('2026-08', 'BRL', 1000000, 0, 0, 0),
+    Rr('2026-09', 'BRL', 1010000, 10000, 6000, 0),
+    Rr('2026-10', 'BRL', 1020000, 10000, 7000, 0),
+    Rr('2026-11', 'BRL', 1030000, 10000, 8000, 0)
+  ],
+  lancamentos: [LG('2026-08', 'B', 'BRL', 1000000, 'FII'), LG('2026-09', 'B', 'BRL', 1010000, 'FII'), LG('2026-10', 'B', 'BRL', 1020000, 'FII'), LG('2026-11', 'B', 'BRL', 1030000, 'FII')],
+  fluxo: [FX('05/09/2026', -3000, 'PIX', 'Casa'), FX('05/10/2026', -3000, 'PIX', 'Casa'), FX('05/11/2026', -3000, 'PIX', 'Casa')],
+  cartao: []
+});
+dash.setParams({ carteira: 'Gui', mes: '2026-11', periodo: 'mes' });
+const grNovos = dash.data('graficos');
+confere('graficos calcula sust (ganho real × retirada) e dest (para onde foi o rendimento)',
+  grNovos.status === 'ok' && grNovos.data[0].sust && grNovos.data[0].sust.pts.length === 1 && grNovos.data[0].dest && grNovos.data[0].dest.lista.length >= 2,
+  grNovos.status === 'ok' && JSON.stringify({ sust: grNovos.data[0].sust, dest: grNovos.data[0].dest }));
+if (grNovos.status === 'ok' && grNovos.data[0].dest) {
+  const d11 = grNovos.data[0].dest.lista.find((x) => x.chave === '2026-11');
+  confere('dest nov/26 decompõe corretamente: nom 10k, inf 2k, real 8k, desp 3k',
+    d11 && perto(d11.nom, 10000) && perto(d11.inf, 2000) && perto(d11.real, 8000) && perto(d11.despComp, 3000),
+    JSON.stringify(d11));
+}
+
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');

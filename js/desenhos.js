@@ -85,7 +85,14 @@
     const at = (left, text, anchor) => lbl.append(el_('span', `position:absolute;left:${left}%;transform:translateX(${anchor});white-space:nowrap`, text));
     at(0, '0%', '0'); at(50, '3,5% atenção', '-50%'); at(71.4, '5% cortar gastos', '-50%'); at(100, '7%', '-100%');
     el.append(lbl);
-    if (pos !== null) { const you = el_('div', 'position:relative;height:16px;font-size:12px;font-weight:500;margin-top:2px'); you.append(el_('span', `position:absolute;left:${pos}%;transform:translateX(${pos > 85 ? '-100%' : pos < 15 ? '0' : '-50%'});white-space:nowrap`, 'você: ' + n1.format(t * 100) + '%' + (t > 0.07 ? ' (acima da escala)' : ''))); el.append(you); }
+    if (pos !== null) {
+      const you = el_('div', 'position:relative;height:16px;font-size:12px;font-weight:500;margin-top:2px');
+      you.append(el_('span', `position:absolute;left:${pos}%;transform:translateX(${pos > 85 ? '-100%' : pos < 15 ? '0' : '-50%'});white-space:nowrap`, 'você: ' + n1.format(t * 100) + '%' + (t > 0.07 ? ' (acima da escala)' : '')));
+      el.append(you);
+      if (r.gasto_medio && r.patrimonio) {
+        el.append(el_('div', 'font-size:12px;color:var(--color-fg-muted);margin-top:4px', 'Conta: ' + fmt.mi(r.gasto_medio) + '/mês × 12 ÷ ' + fmt.mi(r.patrimonio) + (r.gasto_meses ? ' (média de ' + r.gasto_meses + ' meses fechados, caixa sem aportes)' : '')));
+      }
+    }
     else el.append(el_('div', 'font-size:12px;color:var(--color-fg-muted);margin-top:2px', 'Sem gastos da conta para medir nesta seleção.'));
   });
 
@@ -131,8 +138,8 @@
     secao('R$ · Brasil', 'só ativos em reais', moeda(r.brl, 'BRL'));
     secao('US$ · EUA', 'só ativos em dólar, em US$', moeda(r.usd, 'USD'));
     secao('Vida', 'custo de vida e câmbio', [
-      { l: 'Despesas', v: r.fx_n === 0 ? '—' : '− ' + curC(r.desp), vk: r.desp > 0.5 ? 'mk-bad' : '', s: r.fx_n === 0 ? 'sem extrato da conta no período' : r.fx_parcial ? 'só ' + r.fx_txt + ' (' + pl(r.fx_n, 'mês', 'meses') + ' com extrato)' : 'conta + cartões + aportes', sk: r.fx_parcial ? 'mk-warn' : 'mk-mute', tip: 'Total dos seus gastos no período: PIX e boletos, faturas de cartão pagas e aportes (ex.: Liquide). Não inclui resgates. Só entram meses que têm extrato da conta (desde jan/26).' },
-      { l: 'Proventos pagam as despesas', v: r.cob === null ? '—' : n0.format(r.cob * 100) + '%', vk: r.cob === null ? '' : r.cob >= 1 ? 'mk-ok' : 'mk-warn', s: r.cob === null ? '' : curC(r.prov_total) + ' ÷ ' + curC(r.desp), tip: 'Proventos (R$ e US$ convertidos pela PTAX) dos mesmos meses das despesas' + (r.fx_txt ? ' (' + r.fx_txt + ')' : '') + ', divididos pelas despesas. A meta é 100%.' },
+      { l: 'Despesas', v: r.fx_n === 0 ? '—' : '− ' + curC(r.desp), vk: r.desp > 0.5 ? 'mk-bad' : '', s: r.fx_n === 0 ? 'sem extrato da conta no período' : r.fx_parcial ? 'só ' + r.fx_txt + ' (' + pl(r.fx_n, 'mês', 'meses') + ' com extrato)' : 'conta + cartões (sem aportes)', sk: r.fx_parcial ? 'mk-warn' : 'mk-mute', tip: 'Total dos seus gastos de vida no período: PIX, boletos e faturas de cartão pagas (sem aportes em investimentos e sem resgates). Só entram meses com extrato da conta (desde jan/26).' },
+      { l: 'Proventos pagam as despesas', v: r.cob === null ? '—' : n0.format(r.cob * 100) + '%', vk: r.cob === null ? '' : r.cob >= 1 ? 'mk-ok' : 'mk-warn', s: r.cob === null ? '' : curC(r.prov_total) + ' ÷ ' + curC(r.desp), tip: 'Proventos (R$ e US$ convertidos pela PTAX) dos mesmos meses das despesas' + (r.fx_txt ? ' (' + r.fx_txt + ')' : '') + ', divididos pelas despesas de vida. A meta é 100%.' },
       { l: 'Dólar no período', v: r.p0 && r.p1 ? n2.format(r.p0) + ' → ' + n2.format(r.p1) : '—', s: (r.ppct === null ? '' : pc(r.ppct) + ' · ') + 'PTAX', sk: cl(r.ppct), tip: 'PTAX do começo e do fim do período. Explica por que o patrimônio total em reais varia diferente da soma das variações em R$ e em US$.' }
     ], 'v2');
   });
@@ -371,8 +378,10 @@
     const y = r.patrimonio ? r.doze_total / r.patrimonio : null;
     card(r.mo === 'USD' ? 'Yield sobre o saldo em dólar' : 'Yield sobre o patrimônio em reais', y === null ? '—' : n2.format(y * 100) + '% a.a.', r.mo === 'USD' ? 'rendimentos de 12 meses ÷ saldo' : 'dividendos de 12 meses ÷ patrimônio em reais', 'mk-mute');
     const cob = r.gasto_medio ? r.media12 / r.gasto_medio : null;
+    const cobTot = r.gasto_medio && r.media12_total_brl ? r.media12_total_brl / r.gasto_medio : null;
     if (r.mo === 'USD') { card('Equivalente em reais (12 meses)', money(r.doze_brl), 'pela PTAX de cada data', 'mk-mute'); return; }
-    card('Meta para viver de renda', cob === null ? '—' : n0.format(cob * 100) + '%', cob === null ? '' : 'dos gastos (' + money(r.gasto_medio) + ' por mês) vêm de dividendos; meta: 100%', cob === null ? 'mk-mute' : cob >= 1 ? 'mk-ok' : 'mk-warn');
+    const extraEua = cobTot !== null && Math.abs(cobTot - cob) >= 0.005 ? ' (com EUA: ' + n0.format(cobTot * 100) + '%)' : '';
+    card('Meta para viver de renda', cob === null ? '—' : n0.format(cob * 100) + '%', cob === null ? '' : 'só FIIs em R$' + extraEua + ' · gastos ' + money(r.gasto_medio) + '/mês' + (r.gasto_meses ? ' (' + r.gasto_meses + 'm fechados)' : ''), cob === null ? 'mk-mute' : cob >= 1 ? 'mk-ok' : 'mk-warn');
   });
 
   dash.draw('divGrafico', (el) => {
