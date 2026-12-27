@@ -12,7 +12,7 @@ const doc = { querySelectorAll: () => [], getElementById: () => null, addEventLi
 const carregar = (f) => new Function('window', 'document', 'localStorage', 'console', 'self', 'globalThis', 'with (window) {' + lerArq(dir + f) + '\n}')(win, doc, ls, { log() {}, error() {}, warn() {} }, win, win);
 win.window = win; win.document = doc;
 win.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: {} }), onAuthStateChange: () => {} }, from: () => ({}) }) };
-['config.js', 'runtime.js', 'calculos.js', 'despesas.js', 'graficos.js'].forEach((f) => { try { carregar(f); } catch (e) { log('ERRO ao carregar ' + f + ': ' + e); throw e; } });
+['config.js', 'runtime.js', 'calculos.js', 'despesas.js', 'graficos.js', 'ativos.js'].forEach((f) => { try { carregar(f); } catch (e) { log('ERRO ao carregar ' + f + ': ' + e); throw e; } });
 
 let falhas = 0;
 const confere = (nome, ok, extra) => { log((ok ? 'ok     ' : 'FALHOU ') + nome + (ok ? '' : ' -> ' + extra)); if (!ok) falhas++; };
@@ -194,6 +194,34 @@ if (grNovos.status === 'ok' && grNovos.data[0].dest) {
   confere('dest nov/26 decompõe corretamente: nom 10k, inf 2k, real 8k, desp 3k',
     d11 && perto(d11.nom, 10000) && perto(d11.inf, 2000) && perto(d11.real, 8000) && perto(d11.despComp, 3000),
     JSON.stringify(d11));
+}
+
+// 7. aba Ativos & IA: calcula DY sobre o próprio ativo (não patrimônio geral), descarta ativo liquidado e separa inflação BR/US
+dash.carregar({
+  resumo: [], inflacao: [{ mes: '2026-11', ptax: 5.5, ipca: 0.004, cpi: 0.002 }], cartao: [], orcamento: [{ orcamento_mensal: 1000 }],
+  lancamentos: [
+    Object.assign(L('G-ITBR-FII11', 100000, 0), { mes: '2026-11', si: 100000, prov: 1000 }),
+    Object.assign(L('G-ITBR-OLD11', 50000, 0), { mes: '2026-11', si: 50000 }),
+    Object.assign(L('G-IMIA-US1', 1000000, 0), { mes: '2026-11', moeda: 'USD', si: 1000000 })
+  ],
+  posicoes: [
+    P('G-ITBR-FII11', 100000),
+    P('G-ITBR-NEW11', 55000),
+    { mes: '2026-12', id: 'G-IMIA-US1', ativo: 'US1', classe: 'Balanceado', moeda: 'USD', valor: 1000000 }
+  ],
+  fluxo: [FX('10/11/2026', -5000, 'PIX', 'Casa')],
+  dividendos: [
+    Object.assign(D('15/11/2026', 1000), { mes: '2026-11', id: 'G-ITBR-FII11', ativo: 'FII11' }),
+    Object.assign(D('15/12/2026', 11000), { mes: '2026-12', id: 'G-ITBR-FII11', ativo: 'FII11' })
+  ]
+});
+dash.setParams({ carteira: 'Gui', mes: hojeMes, periodo: '12m' });
+const at = dash.data('ativos_ia');
+confere('ativos_ia calcula sem erro e descarta OLD11 liquidado', at.status === 'ok' && at.data[0].ativos.length === 3 && !at.data[0].ativos.some((a) => a.id === 'G-ITBR-OLD11'), at.status === 'ok' && JSON.stringify(at.data[0].ativos.map((a) => a.id)));
+if (at.status === 'ok') {
+  const fii = at.data[0].ativos.find((a) => a.id === 'G-ITBR-FII11');
+  confere('ativos_ia calcula DY do FII sobre o próprio saldo (12k / 100k = 12%, não sobre 5,65 mi)', fii && Math.abs(fii.dy12 - 0.12) < 0.0001, fii && fii.dy12);
+  confere('ativos_ia separa inflação IPCA (BR) e CPI (US)', Math.abs(at.data[0].ipca12 - 0.004) < 0.0001 && Math.abs(at.data[0].cpi12 - 0.002) < 0.0001, at.data[0].ipca12 + ' / ' + at.data[0].cpi12);
 }
 
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }

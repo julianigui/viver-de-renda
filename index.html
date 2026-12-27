@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Viver de renda — painel</title>
-<link rel="stylesheet" href="css/painel.css?v=20261227a">
+<link rel="stylesheet" href="css/painel.css?v=20261227b">
 </head>
 <body>
 
@@ -45,6 +45,7 @@
     <button type="button" class="mk-tab" data-tela="div">Dividendos</button>
     <button type="button" class="mk-tab" data-tela="desp">Despesas</button>
     <button type="button" class="mk-tab" data-tela="graf">Gráficos</button>
+    <button type="button" class="mk-tab" data-tela="ativos">Ativos &amp; IA</button>
     <span class="mk-user"><span id="mk-email"></span> · <button type="button" class="lg-link" id="sair">Sair</button></span>
   </div>
   <div class="mk-top" id="filtros">
@@ -273,18 +274,172 @@
     </div>
     </div>
   </div>
+  <div id="tela-ativos" data-draw="atTela" hidden>
+    <div class="dp-row"><span class="dp-lb">Quem</span>
+      <button type="button" class="mk-pill" data-quem="Casal" data-tip-t="Carteira: Casal" data-tip="Consolida os ativos do Gui e da Roberta (exclui Mãe).">Casal</button>
+      <button type="button" class="mk-pill" data-quem="Gui" data-tip-t="Carteira: Guilherme" data-tip="Mostra apenas os ativos e dividendos do Gui.">Guilherme</button>
+      <button type="button" class="mk-pill" data-quem="Roberta" data-tip-t="Carteira: Roberta" data-tip="Mostra apenas os ativos e dividendos da Roberta.">Roberta</button>
+      <button type="button" class="mk-pill" data-quem="Beatriz" data-tip-t="Carteira: Mãe" data-tip="Mostra apenas os ativos da Mãe.">Mãe</button>
+    </div>
+    <div class="dp-row"><span class="dp-lb">Mostrar</span>
+      <button type="button" class="mk-pill" data-asec="tudo" data-tip-t="Mostrar tudo" data-tip="Exibe todos os blocos desta aba: Regra do Excedente, Tabela de Ativos, Gráficos Históricos e Recomendações de IA.">Tudo</button>
+      <button type="button" class="mk-pill" data-asec="regra" data-tip-t="Mostrar: Regra & Piso" data-tip="Foca no simulador de pisos em R$ e US$ e no orçamento sacável mensal.">Regra &amp; Piso</button>
+      <button type="button" class="mk-pill" data-asec="ativos" data-tip-t="Mostrar: Tabela de Ativos" data-tip="Foca na tabela de rentabilidade, ganho real, spread e DY por ativo.">Ativos</button>
+      <button type="button" class="mk-pill" data-asec="historico" data-tip-t="Mostrar: Gráficos Históricos" data-tip="Foca nos gráficos interativos de rentabilidade (vs. piso e inflação) e histórico de dividendos.">Histórico</button>
+      <button type="button" class="mk-pill" data-asec="ia" data-tip-t="Mostrar: Recomendações de IA" data-tip="Foca na caixa editável da sua regra e nas recomendações personalizadas.">IA</button>
+    </div>
+    <div class="dp-row"><span class="dp-lb">Moeda</span>
+      <button type="button" class="mk-pill" data-amoeda="TODOS" data-tip-t="Todos os ativos (R$ + US$)" data-tip="Considera Brasil (R$) e EUA (US$) com pisos separados para cada moeda.">Todos (R$ + US$)</button>
+      <button type="button" class="mk-pill" data-amoeda="BRL" data-tip-t="Só Brasil (R$)" data-tip="Filtra apenas os ativos em reais, comparando contra IPCA e juros brasileiros.">Brasil (R$)</button>
+      <button type="button" class="mk-pill" data-amoeda="USD" data-tip-t="Só EUA (US$)" data-tip="Filtra apenas os ativos em dólar, comparando contra CPI e juros americanos.">EUA (US$)</button>
+      <span class="mk-sub" style="margin:0 0 0 auto">ⓘ Passe o mouse nos números para ver a conta</span>
+    </div>
+    <div class="mk-sub" id="at-aviso" hidden></div>
+    <div id="at-corpo" class="at-stack">
+
+      <!-- 1. Regra do Excedente em R$ e US$ -->
+      <section class="mk-box" data-atsec="regra">
+        <div class="gr-head">
+          <div>
+            <div class="mk-h" data-tip-t="Regra do Excedente (Preservação no Tempo)" data-tip="Define pisos separados para R$ e US$. Tudo abaixo do piso fica reinvestido para o dinheiro não perder valor no tempo; você saca apenas a parcela escolhida do excedente.">Regra do Excedente em R$ e US$</div>
+            <div class="mk-sub">Use apenas parte da rentabilidade acima do piso (inflação ou juros), mantendo pisos independentes para R$ e US$.</div>
+          </div>
+          <div class="gr-pills-sm">
+            <span class="gr-badge" id="at-rule-badge"></span>
+            <button type="button" class="mk-pill" id="at-preset-inf" data-tip-t="Piso = Inflação (IPCA + CPI)" data-tip="Ajusta o piso de R$ para o IPCA 12m e o piso de US$ para o CPI 12m.">Piso: Inflação</button>
+            <button type="button" class="mk-pill" id="at-preset-jur" data-tip-t="Piso = Juros (CDI + Fed/T-Bill)" data-tip="Ajusta o piso de R$ para 12,0% (CDI líquido) e US$ para 4,25% (T-Bill/Fed).">Piso: Juros</button>
+          </div>
+        </div>
+        <div class="at-sliders">
+          <label class="at-sl" data-tip-t="Piso em R$ (Brasil)" data-tip="Taxa mínima anual para ativos em reais. 4,25% protege contra o IPCA; ~12% equivale ao CDI líquido de IR.">
+            <span class="at-sl-h"><span>Piso em <b>R$ (Brasil)</b></span><b id="at-lbl-br">12,00% a.a.</b></span>
+            <input id="at-in-br" type="range" min="4" max="15" step="0.25" value="12">
+            <span class="at-sl-m"><span>IPCA</span><span>CDI líq.</span><span>Selic</span></span>
+          </label>
+          <label class="at-sl" data-tip-t="Piso em US$ (EUA)" data-tip="Taxa mínima anual em dólar para ativos americanos. ~3% protege contra o CPI; ~4,25% equivale aos juros americanos.">
+            <span class="at-sl-h"><span>Piso em <b>US$ (EUA)</b></span><b id="at-lbl-us">4,25% a.a.</b></span>
+            <input id="at-in-us" type="range" min="2.5" max="6.5" step="0.25" value="4.25">
+            <span class="at-sl-m"><span>CPI</span><span>T-Bill</span><span>6,5%</span></span>
+          </label>
+          <label class="at-sl" data-tip-t="% do excedente liberado para saque" data-tip="Define quanto do ganho acima do piso você usa para viver e quanto reinveste como colchão para anos negativos.">
+            <span class="at-sl-h"><span>Usar do <b>excedente</b></span><b id="at-lbl-pct">70%</b></span>
+            <input id="at-in-pct" type="range" min="25" max="100" step="5" value="70">
+            <span class="at-sl-m"><span>25%</span><span>70%</span><span>100%</span></span>
+          </label>
+        </div>
+        <div class="mk-cards at-cards4" id="at-rule-kpis"></div>
+      </section>
+
+      <!-- 2. Tabela de Rentabilidade por Ativo -->
+      <section class="mk-box" data-atsec="ativos" id="at-tabela-sec">
+        <div class="gr-head" style="margin-bottom:8px">
+          <div>
+            <div class="mk-h" data-tip-t="Tabela de Rentabilidade por Ativo" data-tip="Cada ativo é medido na própria moeda (R$ contra IPCA/piso BR; US$ contra CPI/piso EUA). O DY é sempre sobre o saldo daquele ativo.">Tabela de Rentabilidade por Ativo</div>
+            <div class="mk-sub">Clique em qualquer ativo para abrir o histórico dele nos gráficos abaixo. Clique nos cabeçalhos para ordenar.</div>
+          </div>
+          <button type="button" class="mk-pill" id="at-btn-all" data-tip-t="Voltar ao consolidado" data-tip="Mostra a rentabilidade consolidada da carteira inteira (ou da moeda filtrada) nos gráficos.">Ver consolidado</button>
+        </div>
+        <div class="dp-scroll">
+          <table class="at-t">
+            <thead>
+              <tr>
+                <th data-sort="nome" data-tip-t="Ativo / Conta" data-tip="Nome da conta/ativo, classe, moeda original e tipo de provento. Clique para ordenar.">Ativo / Conta</th>
+                <th class="at-r" data-sort="saldoBRL" data-tip-t="Saldo e Peso" data-tip="Saldo na moeda original e participação no patrimônio consolidado. Clique para ordenar.">Saldo (Peso)</th>
+                <th class="at-r" id="at-th-nom" data-sort="nomShow" data-tip-t="Rentabilidade Nominal" data-tip="Retorno composto no período escolhido (na moeda original, sem câmbio). Clique para ordenar.">Nominal</th>
+                <th class="at-r" data-sort="realShow" data-tip-t="Ganho Real" data-tip="Retorno acima da inflação da própria moeda (IPCA em R$, CPI em US$). Clique para ordenar.">Ganho Real</th>
+                <th class="at-r" data-sort="spread" data-tip-t="Acima do Piso" data-tip="Spread em pontos percentuais acima do piso configurado para a moeda do ativo.">Acima do Piso</th>
+                <th class="at-r" data-sort="dy12" data-tip-t="Dividendos 12m (DY do ativo)" data-tip="DY calculado exclusivamente sobre o saldo deste ativo (Proventos 12m ÷ Saldo do ativo).">Dividendos 12m</th>
+                <th class="at-r" data-tip-t="Status na regra" data-tip="Verde = acima do piso; Amarelo = acima da inflação mas abaixo do piso; Vermelho = abaixo da inflação.">Status</th>
+              </tr>
+            </thead>
+            <tbody id="at-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. Gráficos Interativos: Histórico de Rentabilidade e Dividendos -->
+      <section class="mk-box" data-atsec="historico">
+        <div class="gr-head" style="margin-bottom:10px">
+          <div>
+            <div class="mk-h" id="at-hist-title">Carteira Consolidada</div>
+            <div class="mk-sub" id="at-hist-sub"></div>
+          </div>
+          <div class="gr-pills-sm">
+            <button type="button" class="mk-pill on" data-hmode="acum" data-tip-t="Modo Acumulado" data-tip="Curva composta nos últimos 12 meses fechados.">Acumulado 12m</button>
+            <button type="button" class="mk-pill" data-hmode="mensal" data-tip-t="Modo Mês a mês" data-tip="Retorno isolado de cada mês vs. piso mensal e inflação mensal.">Mês a mês</button>
+          </div>
+        </div>
+        <div class="gr-g">
+          <div class="mk-box">
+            <div class="mk-h" data-tip-t="Histórico de Rentabilidade × Piso × Inflação" data-tip="Linha azul = retorno do ativo/carteira; linha escura = piso configurado; tracejada amarela = inflação da moeda. Área verde = excedente sacável; vermelha = abaixo do piso.">Rentabilidade × Piso × Inflação</div>
+            <div class="gr-lg" style="margin-bottom:6px">
+              <span><i style="background:#257de0"></i>Ativo / Carteira</span>
+              <span><i style="background:var(--color-fg)"></i>Piso</span>
+              <span><i style="background:#d98a00"></i>Inflação</span>
+            </div>
+            <div class="gr-cv"><canvas id="at-c-rent"></canvas><div class="mk-sub" id="at-c-rent-vazio" hidden>Sem extratos mensais suficientes para traçar o histórico deste ativo.</div></div>
+          </div>
+          <div class="mk-box">
+            <div class="gr-head">
+              <div>
+                <div class="mk-h" data-tip-t="Histórico de Dividendos e DY Corrigido" data-tip="Mostra os proventos mês a mês com seletor para Só Real, Só Dólar, R$ + US$ somados ou Só o ativo clicado. O DY usa sempre a base pagadora correta (nunca o patrimônio geral sem aviso).">Histórico de Dividendos</div>
+                <div class="mk-sub" id="at-div-sub"></div>
+              </div>
+              <span class="gr-badge" id="at-div-badge"></span>
+            </div>
+            <div class="gr-pills-sm" style="margin:6px 0">
+              <button type="button" class="mk-pill on" data-divmode="BRL" data-tip-t="Só Real (R$)" data-tip="Soma apenas proventos em R$. DY calculado sobre o saldo dos ativos pagadores em R$.">Só Real (R$)</button>
+              <button type="button" class="mk-pill" data-divmode="USD" data-tip-t="Só Dólar (US$)" data-tip="Soma apenas rendimentos capitalizados em US$. DY sobre a base em US$.">Só Dólar (US$)</button>
+              <button type="button" class="mk-pill" data-divmode="BOTH" data-tip-t="R$ + US$ somados" data-tip="Soma proventos em R$ + US$ convertidos pela PTAX. DY sobre a soma dos ativos pagadores.">R$ + US$ somados</button>
+              <button type="button" class="mk-pill" id="at-div-asset-btn" data-divmode="ASSET" hidden data-tip-t="Só o ativo selecionado" data-tip="Mostra apenas os proventos e o DY exato do ativo clicado na tabela.">Só o ativo</button>
+              <span class="mk-sub" id="at-div-denom" style="margin:0 0 0 auto"></span>
+            </div>
+            <div class="gr-cv"><canvas id="at-c-div"></canvas><div class="mk-sub" id="at-c-div-vazio" hidden>Sem dividendos/cupons lançados nos últimos 12 meses nesta seleção (ativo acumula na cota).</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Recomendações de IA com Caixa Editável da Regra -->
+      <section class="mk-box" data-atsec="ia">
+        <div class="mk-h" data-tip-t="Recomendações de IA" data-tip="Analisa seus números reais de R$ e US$ com base na regra que você escrever abaixo (salva automaticamente neste navegador).">Recomendações de IA — Viver de Renda sem Perder Valor</div>
+        <div class="mk-sub">Edite sua regra abaixo (fica salva no seu painel) e reavalie as recomendações com atenção separada para dólar e real.</div>
+        <div class="at-ai-box">
+          <div class="gr-head" style="margin-bottom:6px">
+            <label for="at-ai-regra" class="at-nm">Minha regra / objetivo:</label>
+            <div class="gr-pills-sm">
+              <button type="button" class="mk-pill" data-pbr="4.25" data-pus="3" data-preset-regra="Meu objetivo é viver com o rendimento que conseguir acima da inflação (IPCA no Brasil e CPI nos EUA), sem afetar o valor do dinheiro na linha do tempo. Cuidado especial com dólar e real." data-tip-t="Exemplo: Acima da inflação" data-tip="Preenche a regra focada em ganho real acima de IPCA (4,25%) e CPI (3%).">Acima da inflação</button>
+              <button type="button" class="mk-pill" data-pbr="12" data-pus="4.25" data-preset-regra="Quero usar apenas 70% da rentabilidade que ficar acima dos juros (CDI líquido em R$ e T-Bill/Fed em US$), reinvestindo o restante para preservar e crescer o patrimônio." data-tip-t="Exemplo: Acima dos juros" data-tip="Preenche a regra focada em superar CDI (12%) em R$ e T-Bill (4,25%) em US$.">Acima dos juros</button>
+              <button type="button" class="mk-pill" data-pbr="4.25" data-pus="4.25" data-preset-regra="Priorizar fluxo de caixa em reais para pagar R$ 130 mil/mês sem precisar vender ativos em dólar quando o câmbio ou o mercado dos EUA caírem." data-tip-t="Exemplo: Blindar Dólar × Real" data-tip="Preenche a regra focada em colchão em R$ e proteção cambial.">Blindar Dólar × Real</button>
+            </div>
+          </div>
+          <textarea id="at-ai-regra" class="at-ta" rows="3"></textarea>
+          <div class="gr-head" style="margin-top:8px">
+            <div class="gr-pills-sm" id="at-ai-tags"></div>
+            <div class="gr-pills-sm">
+              <button type="button" class="mk-pill" id="at-btn-sync" data-tip-t="Sincronizar pisos pelo texto" data-tip="Ajusta os sliders de piso em R$ e US$ automaticamente com base nas palavras da sua regra.">Ajustar pisos pelo texto</button>
+              <button type="button" class="mk-pill on" id="at-btn-reaval" data-tip-t="Reavaliar recomendações" data-tip="Salva sua regra editada e recalcula o parecer e os cards de ação.">↻ Reavaliar com a regra atual</button>
+            </div>
+          </div>
+        </div>
+        <div class="at-ai-verdict" id="at-ai-verdict"></div>
+        <div class="at-ai-grid" id="at-ai-cards"></div>
+      </section>
+
+    </div>
+  </div>
   <div class="mk-foot" id="atualizado"></div>
 </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
-<script src="js/config.js?v=20261227a"></script>
-<script src="js/runtime.js?v=20261227a"></script>
-<script src="js/calculos.js?v=20261227a"></script>
-<script src="js/desenhos.js?v=20261227a"></script>
-<script src="js/despesas.js?v=20261227a"></script>
-<script src="js/graficos.js?v=20261227a"></script>
-<script src="js/inicio.js?v=20261227a"></script>
+<script src="js/config.js?v=20261227b"></script>
+<script src="js/runtime.js?v=20261227b"></script>
+<script src="js/calculos.js?v=20261227b"></script>
+<script src="js/desenhos.js?v=20261227b"></script>
+<script src="js/despesas.js?v=20261227b"></script>
+<script src="js/graficos.js?v=20261227b"></script>
+<script src="js/ativos.js?v=20261227b"></script>
+<script src="js/inicio.js?v=20261227b"></script>
 </body>
 </html>
