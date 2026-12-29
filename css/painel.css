@@ -270,6 +270,7 @@ button.hz.hz-on { outline: 2px solid var(--color-fg); outline-offset: -1px; }
 .at-det-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
 .at-det-box { background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
 .at-det-cv { position: relative; height: 225px; margin-top: 6px; }
+.at-det-cv.at-det-cv-sm { height: 190px; }
 .at-det-strip-wrap { overflow-x: auto; margin-top: 8px; }
 .at-det-strip { border-collapse: collapse; width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; }
 .at-det-strip th, .at-det-strip td { padding: 5px 7px; border-bottom: 1px dashed var(--color-border-line); text-align: right; white-space: nowrap; }

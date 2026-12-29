@@ -271,5 +271,31 @@ confere('subativo calcula YTD composto (1,01*1,02*0,99 - 1) e saldos US$ mês a 
   alpha && JSON.stringify({ ytd: alpha.ytd, sep: alpha.anoValsUSD[8], nov: alpha.anoValsUSD[10] }));
 confere('Time deposit calcula retorno implícito (+0,5%) quando rent_mes é nulo', td && Math.abs(td.anoRets[10] - 0.005) < 1e-9, td && td.anoRets[10]);
 
+// 10. dividendos de subativos: vincula cupom pago ao título certo (ex.: Morgan Stanley), mantém ACC zerado (nunca negativo) e gera série mensal anoDivs
+dash.carregar({
+  resumo: [], orcamento: [{ orcamento_mensal: 1000 }], fluxo: [], cartao: [],
+  inflacao: [{ mes: '2026-10', ptax: 5.5, ipca: 0.004, cpi: 0.002 }, { mes: '2026-11', ptax: 5.5, ipca: 0.004, cpi: 0.002 }],
+  lancamentos: [
+    Object.assign(LM('G-IMIA-LSJ', '2026-10', 400000, 405000), { moeda: 'USD', nome: 'LSJ' }),
+    Object.assign(LM('G-IMIA-LSJ', '2026-11', 405000, 400000), { moeda: 'USD', nome: 'LSJ' })
+  ],
+  posicoes: [
+    { mes: '2026-10', id: 'G-IMIA-LSJ', ativo: 'Fundo ACC Cl3', isin: 'LU0000000099', classe: 'Balanceado', moeda: 'USD', custo: 250000, preco: 100, valor: 200000, ganho: -50000, rent_mes: -0.02 },
+    { mes: '2026-11', id: 'G-IMIA-LSJ', ativo: 'Fundo ACC Cl3', isin: 'LU0000000099', classe: 'Balanceado', moeda: 'USD', custo: 250000, preco: 98, valor: 196000, ganho: -54000, rent_mes: -0.02 },
+    { mes: '2026-10', id: 'G-IMIA-LSJ', ativo: 'Morgan Stanley 6.342% 18/10/2033', isin: 'US61747YEY77', classe: 'Renda fixa', moeda: 'USD', custo: 180000, preco: 102, valor: 182000, ganho: -500, rent_mes: 0.01 },
+    { mes: '2026-11', id: 'G-IMIA-LSJ', ativo: 'Morgan Stanley 6.342% 18/10/2033', isin: 'US61747YEY77', classe: 'Renda fixa', moeda: 'USD', custo: 180000, preco: 102.5, valor: 183000, ganho: -400, rent_mes: 0.005 }
+  ],
+  dividendos: [
+    { data: '19/10/2026', mes: '2026-10', titular: 'Gui', id: 'G-IMIA-LSJ', ativo: 'Morgan Stanley 6.342% 18/10/2033', tipo: 'Fundo/título EUA', moeda: 'USD', valor: 5000, brl: 27500, fonte: 'Cupom' },
+    { data: '31/10/2026', mes: '2026-10', titular: 'Gui', id: 'G-IMIA-LSJ', ativo: 'Ajuste negativo ignorado', tipo: 'Fundo/título EUA', moeda: 'USD', valor: -100, brl: -550, fonte: 'Teste' }
+  ]
+});
+dash.setParams({ carteira: 'Gui', mes: '2026-11', periodo: '12m' });
+const a10 = dash.data('ativos_ia').data[0].ativos.find((x) => x.id === 'G-IMIA-LSJ');
+const ms10 = a10.subAtivos.find((s) => /Morgan Stanley/.test(s.nome));
+const acc10 = a10.subAtivos.find((s) => /Fundo ACC/.test(s.nome));
+confere('cupom Morgan Stanley vincula ao subativo (US$ 5.000 em out/26) e ignora valor negativo', perto(ms10.div12Orig, 5000) && perto(ms10.anoDivs[9], 5000) && perto(a10.div12Orig, 5000), JSON.stringify({ ms: ms10.div12Orig, pai: a10.div12Orig }));
+confere('fundo ACC com perda de cota mantém dividendos = 0 (nunca negativo)', acc10.div12Orig === 0 && acc10.divAnoTot === 0 && acc10.ganhoAtual === -54000, JSON.stringify({ div: acc10.div12Orig, ganho: acc10.ganhoAtual }));
+
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');

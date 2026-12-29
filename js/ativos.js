@@ -59,7 +59,7 @@
       // agrupa contas/ativos a partir de lancamentos + posicoes
       const contas = {};
       const getConta = (id, b) => {
-        if (!contas[id]) contas[id] = Object.assign({ id, of: {}, est: {}, lm: {}, divOrig: {}, divBRL: {}, divFonte: '', posRaw: [] }, b);
+        if (!contas[id]) contas[id] = Object.assign({ id, of: {}, est: {}, lm: {}, divOrig: {}, divBRL: {}, divFonte: '', divRaw: [], posRaw: [] }, b);
         return contas[id];
       };
 
@@ -89,13 +89,14 @@
         c.posRaw.push(q);
       });
 
-      (dividendos || []).filter((r) => ok(r.titular) && r.mes <= sel && r.id).forEach((r) => {
+      (dividendos || []).filter((r) => ok(r.titular) && r.mes <= sel && r.id && (r.valor || 0) > 0).forEach((r) => {
         const id = r.id === 'G-IMIA-OUTRAS' ? 'G-IMIA-LSJ' : r.id;
         const c = contas[id];
         if (!c) return;
         c.divOrig[r.mes] = (c.divOrig[r.mes] || 0) + (r.valor || 0);
         c.divBRL[r.mes] = (c.divBRL[r.mes] || 0) + (r.brl || 0);
         if (r.fonte) c.divFonte = r.fonte;
+        c.divRaw.push(r);
       });
 
       const lista = Object.values(contas);
@@ -122,7 +123,18 @@
 
       // constrói os ativos/fundos internos de uma conta composta a partir de inv_posicoes
       const GEN_CLS = new Set(['offshore balanceado', 'offshore rf', '']);
-      const buildSubAtivos = (c, saldoContaOrig, saldoContaBRL) => {
+      const matchSubDiv = (g, d) => {
+        const dn = normTxt(d.ativo);
+        const gn = normTxt(g.nome);
+        if (!dn) return false;
+        if (g.isin && g.isin.length >= 6 && dn.includes(normTxt(g.isin))) return true;
+        if (/morgan stanley/.test(dn) && /morgan stanley/.test(gn)) return true;
+        if (/juros money market/.test(dn) && (/money market/.test(gn) || g.key === 'caixa')) return true;
+        if (/juros de time deposit/.test(dn) && /time deposit/.test(gn)) return true;
+        if (gn.length >= 6 && dn.includes(gn)) return true;
+        return false;
+      };
+      const buildSubAtivos = (c, saldoContaOrig, saldoContaBRL, mesDiv12, parentDivAnoTot) => {
         if (!c.posRaw || !c.posRaw.length) return [];
         // expande eventual linha consolidada "Cl3 + Cl2" (estimativa) usando a proporção do mês anterior com Cl3 e Cl2 separados
         const linhas = [];
@@ -229,24 +241,48 @@
             if (qtdAtual === null && x.qtd !== null) qtdAtual = x.qtd;
           }
 
+          // dividendos / cupons / juros pagos especificamente por este subativo
+          const sDivOrig = {}, sDivBRL = {};
+          (c.divRaw || []).forEach((d) => {
+            if (!matchSubDiv(g, d)) return;
+            sDivOrig[d.mes] = (sDivOrig[d.mes] || 0) + (d.valor || 0);
+            sDivBRL[d.mes] = (sDivBRL[d.mes] || 0) + (d.brl || 0);
+          });
+          const divM = mesDiv12.map((m) => sDivOrig[m] || 0);
+          const divMBRL = mesDiv12.map((m) => sDivBRL[m] || 0);
+          const div12Orig = soma(divM);
+          const div12BRL = soma(divMBRL);
+          const divPerOrig = soma(janSel.map((m) => sDivOrig[m] || 0));
+          const dy12 = saldoOrig > 0 && div12Orig > 0 ? div12Orig / saldoOrig : 0;
+          const nMesDiv = mesDiv12.filter((m) => (g.porMes[m] && g.porMes[m].valor > 0) || sDivOrig[m]).length;
+          const anoDivs = mesesAno.map((m) => sDivOrig[m] || 0);
+          const anoDivsUSD = mesesAno.map((m) => {
+            const v = sDivOrig[m] || 0;
+            return g.moeda === 'USD' ? v : v / (ptxA(m) || ptaxAtual);
+          });
+          const divAnoTot = soma(anoDivs);
+          const divAnoTotUSD = soma(anoDivsUSD);
+
           return {
             uid: c.id + '::' + g.key,
             id: c.id + '::' + g.key,
             parentId: c.id,
             parentNome: rotulo(c),
+            parentDivAnoTot: parentDivAnoTot || 0,
             isSub: true,
             nome: g.nome,
             isin: g.isin,
             titular: c.titular,
             classe: g.classe || c.classe || (g.moeda === 'USD' ? 'Internacional' : 'Brasil'),
             moeda: g.moeda,
-            tipoDiv: 'Na conta-mãe',
+            tipoDiv: div12Orig > 0 ? 'Pago na conta' : 'Acumula na cota',
             saldoOrig, saldoBRL,
             pesoConta: totPosRef > 0 ? saldoOrig / totPosRef : 0,
             custoAtual, ganhoAtual, precoAtual, qtdAtual,
             rets12, nRets12: retsValid12.length, nom12, nomPer, nRetsPer: retsPer.length,
             inf12, infPer, real12, realPer,
-            divM: mes12.map(() => 0), divMBRL: mes12.map(() => 0), div12Orig: 0, div12BRL: 0, divPerOrig: 0, dy12: 0, nMesDiv: 0,
+            divM, divMBRL, div12Orig, div12BRL, divPerOrig, dy12, nMesDiv,
+            anoDivs, anoDivsUSD, divAnoTot, divAnoTotUSD,
             anoRets, ytd, anoVals, anoValsUSD, anoPreco,
             nMesesAno: anoRetsOk.length,
             nValsAno: anoVals.filter((v) => v !== null).length
@@ -307,8 +343,15 @@
         const dy12 = saldoOrig > 0 ? div12Orig / saldoOrig : 0;
         // há quantos meses (até 12) o ativo está na carteira: com menos de 12, o DY não é anual
         const nMesDiv = mesDiv12.filter((m) => c.of[m] > 0 || c.est[m] > 0 || c.divOrig[m]).length;
+        const anoDivs = mesesAno.map((m) => c.divOrig[m] || 0);
+        const anoDivsUSD = mesesAno.map((m) => {
+          const v = c.divOrig[m] || 0;
+          return c.moeda === 'USD' ? v : v / (ptxA(m) || ptaxAtual);
+        });
+        const divAnoTot = soma(anoDivs);
+        const divAnoTotUSD = soma(anoDivsUSD);
 
-        const subAtivos = buildSubAtivos(c, saldoOrig, saldoBRL);
+        const subAtivos = buildSubAtivos(c, saldoOrig, saldoBRL, mesDiv12, divAnoTot);
         const tipoDiv = div12Orig <= 0 ? 'Acumula na cota' : (/capitaliz/i.test(c.divFonte) || c.moeda === 'USD') ? 'Capitalizado' : 'Cai na conta';
         ativosRaw.push({
           uid: c.id, id: c.id, isSub: false, nome: rotulo(c), titular: c.titular, classe: c.classe || (c.moeda === 'USD' ? 'Internacional' : 'Brasil'),
@@ -316,6 +359,7 @@
           rets12, nRets12: retsValid12.length, nom12, nom12AA, nomPer, nRetsPer: retsPer.length,
           inf12, infPer, real12, realPer,
           divM, divMBRL, div12Orig, div12BRL, divPerOrig, dy12, nMesDiv,
+          anoDivs, anoDivsUSD, divAnoTot, divAnoTotUSD,
           anoRets, ytd, anoVals, anoValsUSD, anoPreco,
           nMesesAno: anoRetsOk.length,
           nValsAno: anoVals.filter((v) => v !== null).length,
@@ -633,6 +677,8 @@
     const showUsd = item.moeda === 'USD' || detMoeda === 'USD';
     const moedaDisp = showUsd ? 'USD' : 'BRL';
     const valsSerie = showUsd ? item.anoValsUSD : item.anoVals;
+    const divsSerie = showUsd ? (item.anoDivsUSD || []) : (item.anoDivs || []);
+    const divAnoDisp = showUsd ? (item.divAnoTotUSD || 0) : (item.divAnoTot || 0);
     const saldoDisp = showUsd ? (item.moeda === 'USD' ? item.saldoOrig : item.saldoOrig / (r.ptaxAtual || 5.55)) : item.saldoOrig;
 
     const kpis = E('div', 'at-det-kpis');
@@ -692,6 +738,30 @@
     grid.append(boxRet, boxVal);
     wrap.append(grid);
 
+    // 3º gráfico: Dividendos / Rendimentos pagos na conta mês a mês (JAN..DEZ + Total)
+    const boxDiv = E('div', 'at-det-box');
+    const hDiv = E('div', 'gr-head');
+    const divSubTxt = divAnoDisp > 0
+      ? 'Total ' + r.anoRef + ': ' + fmtCurFull(divAnoDisp, moedaDisp) + (saldoDisp > 0 ? ' · DY no ano: ' + f((divAnoDisp / saldoDisp) * 100, 2) + '%' : '')
+      : 'Sem dividendos, cupons ou juros pagos diretamente na conta em ' + r.anoRef;
+    const hDivL = E('div');
+    hDivL.append(E('div', 'at-nm', 'Dividendos / Rendimentos pagos na conta · ' + r.anoRef + ' (' + (showUsd ? 'US$' : 'R$') + ')'), E('div', 'at-sm', divSubTxt));
+    const divBdg = E('span', 'gr-badge' + (divAnoDisp > 0 ? ' ok' : ''), divAnoDisp > 0 ? fmtCurShort(divAnoDisp, moedaDisp) + ' no ano' : 'Acumula na cota');
+    hDiv.append(hDivL, divBdg);
+    const cvDivWrap = E('div', 'at-det-cv at-det-cv-sm');
+    const cvDiv = E('canvas');
+    cvDiv.id = 'at-det-c-div';
+    const cvDivVazio = E('div', 'mk-sub',
+      item.isSub && item.parentDivAnoTot > 0
+        ? 'Este ativo acumula rendimentos na cota (sem pagamentos individuais na conta em ' + r.anoRef + '). A conta-mãe (' + item.parentNome + ') recebeu ' + fmtCurShort(item.parentDivAnoTot, item.moeda) + ' em juros/cupons consolidados no ano.'
+        : 'Este ativo acumula rendimentos na cota (ACC) — não houve pagamentos de dividendos, cupons ou juros na conta em ' + r.anoRef + '.'
+    );
+    cvDivVazio.id = 'at-det-c-div-vazio';
+    cvDivVazio.hidden = true;
+    cvDivWrap.append(cvDiv, cvDivVazio);
+    boxDiv.append(hDiv, cvDivWrap);
+    wrap.append(boxDiv);
+
     // Tabela compacta mês a mês (JAN .. DEZ + YTD/Atual)
     const boxStrip = E('div', 'at-det-box');
     boxStrip.style.padding = '10px 12px';
@@ -733,6 +803,19 @@
     const tdYtd = E('td', 'at-det-ytd ' + (item.ytd === null ? 'mk-mute' : item.ytd >= 0 ? 'mk-ok' : 'mk-bad'), item.ytd === null ? '—' : fmtPct(item.ytd, true, 2));
     trPct.append(tdYtd);
     tbodyS.append(trPct);
+
+    const trDiv = E('tr');
+    trDiv.append(E('td', '', 'Pago na conta (' + (showUsd ? 'US$' : 'R$') + ')'));
+    divsSerie.forEach((v, i) => {
+      const tem = v > 0;
+      const cell = E('td', tem ? 'mk-ok' : 'mk-mute', tem ? fmtCurCompact(v) : '—');
+      if (tem) setTip(cell, MESES_UP[i] + '/' + r.anoRef + ' · Rendimento pago na conta', fmtCurFull(v, moedaDisp), saldoDisp > 0 ? 'Equivale a ' + f((v / saldoDisp) * 100, 2) + '% do saldo atual no mês' : '');
+      trDiv.append(cell);
+    });
+    const tdDivTot = E('td', 'at-det-ytd ' + (divAnoDisp > 0 ? 'mk-ok' : 'mk-mute'), divAnoDisp > 0 ? fmtCurCompact(divAnoDisp) : '—');
+    if (divAnoDisp > 0) setTip(tdDivTot, 'Total pago na conta em ' + r.anoRef, fmtCurFull(divAnoDisp, moedaDisp));
+    trDiv.append(tdDivTot);
+    tbodyS.append(trDiv);
 
     if (item.anoPreco && item.anoPreco.some((p) => p !== null)) {
       const trPr = E('tr');
@@ -867,6 +950,67 @@
       } else {
         cvVal.hidden = true; cvValVazio.hidden = false;
       }
+
+      // 3. Gráfico de barras de dividendos / rendimentos pagos na conta mês a mês (JAN..DEZ + TOTAL)
+      const hasDiv = divAnoDisp > 0 && divsSerie.some((v) => v > 0);
+      if (hasDiv) {
+        cvDiv.hidden = false; cvDivVazio.hidden = true;
+        const labsD = MESES_UP.concat(['TOTAL']);
+        const rawD = divsSerie.map((v) => (v > 0 ? v : null)).concat([divAnoDisp]);
+        const maxD = Math.max(...rawD.filter((v) => v !== null), 1);
+        const divEscD = maxD >= 1e6 ? 1e6 : maxD >= 1e3 ? 1e3 : 1;
+        const sufEscD = maxD >= 1e6 ? ' mi' : maxD >= 1e3 ? ' mil' : '';
+        const valsD = rawD.map((v) => (v === null ? null : Math.round((v / divEscD) * 1000) / 1000));
+        const bgD = valsD.map((_, i) => (i === 12 ? '#007c65' : C.ag));
+        detCharts.div = new window.Chart(cvDiv, {
+          type: 'bar',
+          data: {
+            labels: labsD,
+            datasets: [{ label: 'Pago na conta (' + (showUsd ? 'US$' : 'R$') + ')', data: valsD, backgroundColor: bgD, borderRadius: 3, maxBarThickness: 32 }]
+          },
+          plugins: [mkBarLabels((v) => f(v, divEscD === 1e6 ? 2 : divEscD === 1e3 ? 1 : 0) + (divEscD === 1e6 ? 'm' : divEscD === 1e3 ? 'k' : ''), false)],
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            layout: { padding: { top: 20, right: 6 } },
+            scales: {
+              x: { grid: { display: false }, border: { color: C.cz }, ticks: { color: TX, font: { size: 11, weight: '600' } } },
+              y: {
+                beginAtZero: true,
+                grace: '20%',
+                border: { display: false },
+                grid: { color: C.gr },
+                ticks: { color: MU, font: { size: 11 }, callback: (v) => (showUsd ? 'US$ ' : 'R$ ') + f(v, divEscD === 1e6 ? 1 : 0) + sufEscD }
+              }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (xs) => {
+                    const i = xs[0].dataIndex;
+                    return i === 12 ? 'Total pago na conta em ' + r.anoRef : MESES_UP[i] + '/' + r.anoRef;
+                  },
+                  label: (c) => {
+                    const v = rawD[c.dataIndex];
+                    return v === null ? 'Sem pagamento' : fmtCurFull(v, moedaDisp);
+                  },
+                  footer: (xs) => {
+                    const i = xs[0].dataIndex;
+                    const v = rawD[i];
+                    if (v === null || saldoDisp <= 0) return '';
+                    const dy = (v / saldoDisp) * 100;
+                    return i === 12
+                      ? 'DY no ano sobre saldo atual: ' + f(dy, 2) + '%'
+                      : 'DY do mês: ' + f(dy, 2) + '% (' + f(dy * 12, 1) + '% a.a.)';
+                  }
+                }
+              }
+            }
+          }
+        });
+      } else {
+        cvDiv.hidden = true; cvDivVazio.hidden = false;
+      }
     };
 
     return { tr, mountCharts };
@@ -959,7 +1103,10 @@
 
       const tdSaldo = E('td', 'at-r');
       tdSaldo.append(E('div', 'at-nm', fmtOrig(a.saldoOrig, a.moeda)), E('div', 'at-sm', f(a.peso * 100, 1) + '%'));
-      setTip(tdSaldo, 'Saldo de ' + a.nome, 'Saldo atual na moeda original e peso sobre o patrimônio consolidado.', fmtOrig(a.saldoOrig, a.moeda) + ' ≈ ' + fmtBRL(a.saldoBRL) + ' (' + f(a.peso * 100, 1) + '%)');
+      const extraCusto = isSub && a.custoAtual !== null && a.ganhoAtual !== null
+        ? ' · Custo: ' + fmtCurShort(a.custoAtual, a.moeda) + ' (' + fmtCurShort(a.ganhoAtual, a.moeda) + ')'
+        : '';
+      setTip(tdSaldo, 'Saldo de ' + a.nome, 'Saldo atual na moeda original e peso sobre o patrimônio consolidado.', fmtOrig(a.saldoOrig, a.moeda) + ' ≈ ' + fmtBRL(a.saldoBRL) + ' (' + f(a.peso * 100, 1) + '%)' + extraCusto);
 
       const tdNom = E('td', 'at-r ' + (a.nomShow === null ? 'mk-mute' : a.nomShow >= 0 ? '' : 'mk-bad'));
       tdNom.append(E('div', '', fmtPct(a.nomShow)));
@@ -975,20 +1122,16 @@
       setTip(tdSp, 'Ganho real vs. sua meta em ' + a.moeda, 'Compara o ganho real contra a sua meta real configurada para ' + a.moeda + ' (proporcional aos meses com extrato).', a.spread !== null ? fmtPct(a.realShow, true, 2) + ' − ' + f(a.metaUsada * 100, 2) + '% = ' + fmtPP(a.spread, 2) : 'Sem extratos fechados no período.');
 
       const tdDiv = E('td', 'at-r');
-      if (isSub) {
-        const temG = a.custoAtual !== null && a.ganhoAtual !== null;
-        tdDiv.append(
-          E('div', 'at-nm ' + (temG ? (a.ganhoAtual >= 0 ? 'mk-ok' : 'mk-bad') : 'mk-mute'), temG ? fmtCurShort(a.ganhoAtual, a.moeda) : '—'),
-          E('div', 'at-sm', temG ? 'vs. custo ' + fmtOrig(a.custoAtual, a.moeda) : 'acumula na cota')
-        );
-        setTip(tdDiv, 'Resultado acumulado do fundo', temG ? 'Ganho ou perda não realizado informado no último extrato do banco.' : 'Fundo sem custo médio informado no extrato.', temG ? 'Custo: ' + fmtCurFull(a.custoAtual, a.moeda) + ' · Ganho: ' + fmtCurFull(a.ganhoAtual, a.moeda) : '');
-      } else {
-        tdDiv.append(
-          E('div', 'at-nm', a.div12Orig > 0 ? f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') : ' a.a.') : '—'),
-          E('div', 'at-sm', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) : 'acumula na cota')
-        );
-        setTip(tdDiv, 'Dividendos 12m e DY exclusivo do ativo', 'DY calculado EXCLUSIVAMENTE sobre o saldo deste ativo — nunca sobre o patrimônio total geral.', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) + ' ÷ ' + fmtOrig(a.saldoOrig, a.moeda) + ' = ' + f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') + ' na carteira' : ' a.a.') : 'Sem cupons nos últimos 12m (retorno via cota).');
-      }
+      tdDiv.append(
+        E('div', 'at-nm' + (a.div12Orig > 0 ? ' mk-ok' : ' mk-mute'), a.div12Orig > 0 ? f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') : ' a.a.') : '—'),
+        E('div', 'at-sm', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) : 'acumula na cota')
+      );
+      setTip(tdDiv, 'Dividendos / cupons 12m (DY exclusivo do ativo)',
+        a.div12Orig > 0
+          ? 'Soma apenas dividendos, cupons e juros pagos pelo ativo nos últimos 12m, dividido exclusivamente pelo saldo deste ativo.'
+          : (isSub ? 'Este ativo acumula rendimentos na cota (ACC) ou não teve cupom/dividendo pago diretamente na conta nos últimos 12 meses.' : 'Sem cupons nos últimos 12m (retorno via cota).'),
+        a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) + ' ÷ ' + fmtOrig(a.saldoOrig, a.moeda) + ' = ' + f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') + ' na carteira' : ' a.a.') : ''
+      );
 
       let st = 'Sem extrato', stCls = '', stTip = 'Ativo novo ou sem extrato fechado suficiente no período.';
       if (a.spread !== null) {
