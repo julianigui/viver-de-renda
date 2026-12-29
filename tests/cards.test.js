@@ -72,8 +72,8 @@ if (dp.status === 'ok') {
   confere('gasto do mês = conta (Pix + boleto) + cartão, sem fatura paga nem receita (1.650)', perto(x.mesSel, 1650), x.mesSel);
   confere('grade tem 6 colunas mesmo no período Mês', x.cols.length === 6, x.cols.length);
   confere('mês anterior soma novembro (300)', perto(x.mesAnt, 300), x.mesAnt);
-  confere('hora vem no fuso de Brasília (15:30Z = 12h; 23:10Z = 20h)', x.porHora[12] && x.porHora[12].n === 1 && x.porHora[20] && x.porHora[20].n === 1, JSON.stringify(x.porHora));
-  confere('compra no cartão das 20h de 03/12 cai no dia 3 do calendário', x.dias[2].n === 1, x.dias[2].n);
+  confere('hora em Brasília (conta 15:30Z = 12h; cartão 23:10 continua 23h)', x.porHora[12] && x.porHora[12].n === 1 && x.porHora[23] && x.porHora[23].n === 1, JSON.stringify(x.porHora));
+  confere('compra no cartão das 23h10 de 03/12 cai no dia 3 do calendário', x.dias[2].n === 1, x.dias[2].n);
 }
 dash.setParams({ dforma: 'cartao' }); dp = dash.data('despesas');
 confere('filtro Cartão só soma cartão (150)', dp.status === 'ok' && perto(dp.data[0].mesSel, 150), dp.status === 'ok' && dp.data[0].mesSel);
@@ -296,6 +296,13 @@ const ms10 = a10.subAtivos.find((s) => /Morgan Stanley/.test(s.nome));
 const acc10 = a10.subAtivos.find((s) => /Fundo ACC/.test(s.nome));
 confere('cupom Morgan Stanley vincula ao subativo (US$ 5.000 em out/26) e ignora valor negativo', perto(ms10.div12Orig, 5000) && perto(ms10.anoDivs[9], 5000) && perto(a10.div12Orig, 5000), JSON.stringify({ ms: ms10.div12Orig, pai: a10.div12Orig }));
 confere('fundo ACC com perda de cota mantém dividendos = 0 (nunca negativo)', acc10.div12Orig === 0 && acc10.divAnoTot === 0 && acc10.ganhoAtual === -54000, JSON.stringify({ div: acc10.div12Orig, ganho: acc10.ganhoAtual }));
+
+// 11. hora do cartão vem em Brasília rotulada como UTC (não desconta 3h); a da conta é UTC de verdade
+const h11 = win.vrDespRows(
+  [{ mes: '2026-12', data: '10/12/2026', conta: 'Itaú CC', descricao: 'PIX', valor: -10, forma: 'PIX', tipo: 'Despesa', hora: '2026-12-10T13:35:00+00:00' }],
+  [{ fatura: '2027-01', data: '10/12/2026', cartao: '9104', descricao: 'PADARIA', valor: 20, hora: '2026-12-10T08:15:00+00:00' }, { fatura: '2027-01', data: '10/12/2026', cartao: '9104', descricao: 'SEM HORA', valor: 5, hora: null }]
+).map((r) => r.hora && new Date(r.hora).toISOString());
+confere('hora: Pix 13:35 UTC fica 10:35 e cartão 08:15 continua 08:15 em Brasília', h11[0] === '2026-12-10T13:35:00.000Z' && h11[1] === '2026-12-10T11:15:00.000Z' && h11[2] === null, JSON.stringify(h11));
 
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');

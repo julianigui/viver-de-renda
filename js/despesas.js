@@ -14,6 +14,8 @@
     const p = {}; fusoFmt.formatToParts(d).forEach((x) => { p[x.type] = x.value; });
     return { h: Number(p.hour) % 24, wd: WD[p.weekday], hm: new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(d) };
   };
+  // cartão: o Itaú manda a hora já em Brasília, mas rotulada como UTC; troca o rótulo para virar o instante real
+  const horaCartao = (iso) => iso ? String(iso).replace(/(Z|[+-]00(:?00)?)$/, '-03:00') : null;
   // agrupa descrições parecidas ("AMAZON PRIME*821R1" e "AMAZON PRIME*B02LP" viram "Amazon Prime")
   const normDesc = (s) => {
     let t = String(s || '').toUpperCase().replace(/\(US\$[^)]*\)/g, ' ').replace(/^(PIX (QRS|TRANSF)|PAG BOLETO|EC|MP|DL|IFD|PAG\*|INT PAG TIT)\s*\*?\s*/, '').replace(/[*]/g, ' ').replace(/[0-9]+\/[0-9]+/g, ' ').replace(/[^A-ZÀ-Ú ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -26,7 +28,7 @@
   window.vrDespRows = function (fluxo, cartao) {
     const out = [];
     fluxo.filter((r) => r.tipo === 'Despesa').forEach((r) => out.push({ mes: r.mes, data: r.data, iso: dIso(r.data), quem: window.vrDono(r.conta), forma: formaConta(r.forma), cat: r.categoria || 'Outros', forn: r.forn || normDesc(r.descricao), itemExp: r.item || '', item: r.item || r.forn || normDesc(r.descricao), desc: r.descricao, v: -r.valor, hora: r.hora || null, origem: r.conta }));
-    cartao.forEach((r) => { const iso = dIso(r.data); out.push({ mes: iso.slice(0, 7), data: r.data, iso, quem: window.vrDono(r.cartao), forma: 'cartao', cat: r.categoria || 'Sem categoria', forn: r.forn || normDesc(r.descricao), itemExp: r.item || '', item: r.item || r.forn || normDesc(r.descricao), desc: r.descricao + (r.parcela ? ' (' + r.parcela + ')' : ''), v: r.valor, hora: r.hora || null, origem: 'Cartão ' + r.cartao }); });
+    cartao.forEach((r) => { const iso = dIso(r.data); out.push({ mes: iso.slice(0, 7), data: r.data, iso, quem: window.vrDono(r.cartao), forma: 'cartao', cat: r.categoria || 'Sem categoria', forn: r.forn || normDesc(r.descricao), itemExp: r.item || '', item: r.item || r.forn || normDesc(r.descricao), desc: r.descricao + (r.parcela ? ' (' + r.parcela + ')' : ''), v: r.valor, hora: horaCartao(r.hora), origem: 'Cartão ' + r.cartao }); });
     return out;
   };
 
