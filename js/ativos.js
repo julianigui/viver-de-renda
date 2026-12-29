@@ -1,10 +1,22 @@
 // ---------- aba Ativos & IA: tabela de rentabilidade por ativo, histórico interativo (rentabilidade + dividendos) e recomendações de IA ----------
 (function () {
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const MESES_UP = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
   const mesTxt = (m) => MESES[Number(m.slice(5)) - 1] + '/' + m.slice(2, 4);
   const antes = (m, k) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 - (k || 1), 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
   const soma = (xs) => xs.reduce((a, b) => a + b, 0);
   const comp = (xs) => xs.reduce((a, r) => a * (1 + r), 1) - 1;
+  const normTxt = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  const posKey = (q) => {
+    const nm = normTxt(q.ativo);
+    if (/^caixa\b/.test(nm)) return 'caixa';
+    if (/jpm global high yield/.test(nm)) return 'jpm-global-high-yield';
+    if (/blackrock global funds usd reserve/.test(nm)) return 'blackrock-usd-reserve';
+    if (/time deposit\s*17\/06\/2031/.test(nm)) return 'time-deposit-17-06-2031';
+    const isin = String(q.isin || '').trim().toUpperCase();
+    if (/^[A-Z]{2}[A-Z0-9]{10}$/.test(isin)) return isin;
+    return nm || 'pos';
+  };
   const PREF = { G: 'Gui', R: 'Roberta', B: 'Beatriz' };
   const REGRA_PADRAO = 'Quero viver de renda sem afetar o valor do dinheiro na linha do tempo. Busco ativos que gerem +2% a.a. em dólar acima da inflação americana (CPI) e +8% a.a. em reais acima do IPCA — incluindo sugestões de novos ativos que eu nunca investi.';
   const CACHE_KEY = 'vdr-gemini-cache-v1';
@@ -28,6 +40,8 @@
       const semLancSel = !lancamentos.some((r) => r.mes === sel);
 
       // janelas de cálculo
+      const anoRef = sel.slice(0, 4);
+      const mesesAno = Array.from({ length: 12 }, (_, i) => anoRef + '-' + String(i + 1).padStart(2, '0'));
       const mes12 = window.vrMeses(fimFechado || sel, '12m');
       const janSel = window.vrMeses(sel, per);
       const janRet = fimFechado ? window.vrMeses(fimFechado, per).filter((m) => msReais.includes(m)) : [];
@@ -45,7 +59,7 @@
       // agrupa contas/ativos a partir de lancamentos + posicoes
       const contas = {};
       const getConta = (id, b) => {
-        if (!contas[id]) contas[id] = Object.assign({ id, of: {}, est: {}, lm: {}, divOrig: {}, divBRL: {}, divFonte: '' }, b);
+        if (!contas[id]) contas[id] = Object.assign({ id, of: {}, est: {}, lm: {}, divOrig: {}, divBRL: {}, divFonte: '', posRaw: [] }, b);
         return contas[id];
       };
 
@@ -72,6 +86,7 @@
         const c = getConta(id, { titular: tit, inst: '', nome: q.ativo || id, classe: q.classe || '', moeda: q.moeda === 'USD' ? 'USD' : 'BRL', finalidade: 'Renda' });
         if (!c.classe && q.classe) c.classe = q.classe;
         c.est[q.mes] = (c.est[q.mes] || 0) + (q.valor || 0);
+        c.posRaw.push(q);
       });
 
       (dividendos || []).filter((r) => ok(r.titular) && r.mes <= sel && r.id).forEach((r) => {
@@ -105,6 +120,140 @@
         return carts.includes('Casal') && c.titular !== 'Beatriz' ? base + ' (' + c.titular + ')' : base;
       };
 
+      // constrói os ativos/fundos internos de uma conta composta a partir de inv_posicoes
+      const GEN_CLS = new Set(['offshore balanceado', 'offshore rf', '']);
+      const buildSubAtivos = (c, saldoContaOrig, saldoContaBRL) => {
+        if (!c.posRaw || !c.posRaw.length) return [];
+        // expande eventual linha consolidada "Cl3 + Cl2" (estimativa) usando a proporção do mês anterior com Cl3 e Cl2 separados
+        const linhas = [];
+        c.posRaw.forEach((q) => {
+          if (/cl3\s*\+\s*cl2/i.test(q.ativo || '')) {
+            const antMs = [...new Set(c.posRaw.filter((x) => x.mes < q.mes).map((x) => x.mes))].sort().reverse();
+            let dividido = false;
+            for (const mAnt of antMs) {
+              const r3 = c.posRaw.find((x) => x.mes === mAnt && String(x.isin || '').toUpperCase() === 'LU0720334852');
+              const r2 = c.posRaw.find((x) => x.mes === mAnt && String(x.isin || '').toUpperCase() === 'LU0454721167');
+              if (r3 && r2 && (r3.valor || 0) + (r2.valor || 0) > 0) {
+                const totAnt = (r3.valor || 0) + (r2.valor || 0);
+                const p3 = (r3.valor || 0) / totAnt;
+                linhas.push(Object.assign({}, q, { ativo: r3.ativo, isin: r3.isin, classe: r3.classe, valor: (q.valor || 0) * p3 }));
+                linhas.push(Object.assign({}, q, { ativo: r2.ativo, isin: r2.isin, classe: r2.classe, valor: (q.valor || 0) * (1 - p3) }));
+                dividido = true;
+                break;
+              }
+            }
+            if (!dividido) linhas.push(q);
+          } else {
+            linhas.push(q);
+          }
+        });
+
+        const grp = {};
+        linhas.forEach((q) => {
+          const k = posKey(q);
+          const g = grp[k] || (grp[k] = { key: k, nome: q.ativo || k, isin: q.isin || '', classe: q.classe || '', moeda: q.moeda === 'USD' ? 'USD' : c.moeda, porMes: {}, nomeMes: '' });
+          if (q.isin && (!g.isin || /^[A-Z]{2}[A-Z0-9]{10}$/i.test(q.isin))) g.isin = q.isin;
+          const clNorm = normTxt(q.classe);
+          if (q.classe && (!g.classe || (GEN_CLS.has(normTxt(g.classe)) && !GEN_CLS.has(clNorm)))) g.classe = q.classe;
+          const nm = String(q.ativo || '');
+          const temSufixo = /\(\d+\)$/.test(nm);
+          if (nm && !temSufixo && (!g.nomeMes || q.mes > g.nomeMes || (q.mes === g.nomeMes && nm.length > g.nome.length))) {
+            // preserva nome mais descritivo (ex.: com taxa "5,27%") quando o mês mais recente simplifica
+            const keepPrev = g.nome && /\(\d+[,.]\d+%\)/.test(g.nome) && !/\(\d+[,.]\d+%\)/.test(nm);
+            if (!keepPrev) { g.nome = nm; g.nomeMes = q.mes; }
+          }
+          const pm = g.porMes[q.mes] || (g.porMes[q.mes] = { valor: 0, custo: null, ganho: null, qtd: null, preco: null, rent_mes: null });
+          pm.valor += q.valor || 0;
+          if (q.custo !== null && q.custo !== undefined) pm.custo = (pm.custo || 0) + q.custo;
+          if (q.ganho !== null && q.ganho !== undefined) pm.ganho = (pm.ganho || 0) + q.ganho;
+          if (q.qtd !== null && q.qtd !== undefined) pm.qtd = (pm.qtd || 0) + q.qtd;
+          if (q.preco !== null && q.preco !== undefined) pm.preco = q.preco;
+          if (q.rent_mes !== null && q.rent_mes !== undefined) pm.rent_mes = q.rent_mes;
+        });
+
+        const mesesPos = [...new Set(linhas.map((q) => q.mes))].sort();
+        const mesRef = mesesPos[mesesPos.length - 1];
+        const ativosAtuais = Object.values(grp).filter((g) => g.porMes[mesRef] && g.porMes[mesRef].valor > 1);
+        if (ativosAtuais.length < 2) return [];
+
+        const totPosRef = soma(ativosAtuais.map((g) => g.porMes[mesRef].valor)) || saldoContaOrig || 1;
+        return ativosAtuais.map((g) => {
+          const msOrd = Object.keys(g.porMes).sort();
+          const retPorMes = {};
+          const isTD = /time deposit/i.test(g.classe) || /time deposit/i.test(g.nome);
+          msOrd.forEach((m) => {
+            const cur = g.porMes[m];
+            const prev = g.porMes[antes(m, 1)];
+            let rt = null;
+            if (cur.rent_mes !== null && !(isTD && cur.rent_mes === 0 && prev && prev.valor > 0 && cur.valor > prev.valor)) {
+              rt = cur.rent_mes;
+            } else if (prev && cur.preco > 0 && prev.preco > 0) {
+              rt = cur.preco / prev.preco - 1;
+            } else if (prev && prev.valor > 0 && Math.abs(cur.valor - prev.valor) > 0.01 && (isTD || (cur.custo > 0 && prev.custo === cur.custo))) {
+              rt = (cur.valor - prev.valor) / prev.valor;
+            }
+            retPorMes[m] = rt;
+          });
+
+          const saldoOrig = g.porMes[mesRef].valor;
+          const saldoBRL = g.moeda === 'USD' ? saldoOrig * ptaxAtual : saldoOrig;
+          const rets12 = mes12.map((m) => (retPorMes[m] !== undefined ? retPorMes[m] : null));
+          const retsValid12 = rets12.filter((v) => v !== null);
+          const nom12 = retsValid12.length ? comp(retsValid12) : null;
+          const retsPer = janRet.map((m) => (retPorMes[m] !== undefined ? retPorMes[m] : null)).filter((v) => v !== null);
+          const nomPer = retsPer.length ? comp(retsPer) : null;
+          const comRet = (ms) => ms.filter((m) => retPorMes[m] !== null && retPorMes[m] !== undefined);
+          const inf12 = infDe(g.moeda, comRet(mes12));
+          const infPer = infDe(g.moeda, comRet(janRet));
+          const real12 = nom12 !== null ? (1 + nom12) / (1 + inf12) - 1 : null;
+          const realPer = nomPer !== null ? (1 + nomPer) / (1 + infPer) - 1 : null;
+
+          const anoRets = mesesAno.map((m) => (retPorMes[m] !== undefined ? retPorMes[m] : null));
+          const anoRetsOk = anoRets.filter((v) => v !== null);
+          const ytd = anoRetsOk.length ? comp(anoRetsOk) : null;
+          const anoVals = mesesAno.map((m) => (g.porMes[m] ? g.porMes[m].valor : null));
+          const anoValsUSD = mesesAno.map((m) => {
+            const v = g.porMes[m] ? g.porMes[m].valor : null;
+            if (v === null) return null;
+            return g.moeda === 'USD' ? v : v / (ptxA(m) || ptaxAtual);
+          });
+          const anoPreco = mesesAno.map((m) => (g.porMes[m] && g.porMes[m].preco > 0 ? g.porMes[m].preco : null));
+
+          // último custo / ganho não realizado disponível nos extratos
+          let custoAtual = null, ganhoAtual = null, precoAtual = null, qtdAtual = null;
+          for (let i = msOrd.length - 1; i >= 0; i--) {
+            const x = g.porMes[msOrd[i]];
+            if (custoAtual === null && x.custo !== null) custoAtual = x.custo;
+            if (ganhoAtual === null && x.ganho !== null) ganhoAtual = x.ganho;
+            if (precoAtual === null && x.preco !== null) precoAtual = x.preco;
+            if (qtdAtual === null && x.qtd !== null) qtdAtual = x.qtd;
+          }
+
+          return {
+            uid: c.id + '::' + g.key,
+            id: c.id + '::' + g.key,
+            parentId: c.id,
+            parentNome: rotulo(c),
+            isSub: true,
+            nome: g.nome,
+            isin: g.isin,
+            titular: c.titular,
+            classe: g.classe || c.classe || (g.moeda === 'USD' ? 'Internacional' : 'Brasil'),
+            moeda: g.moeda,
+            tipoDiv: 'Na conta-mãe',
+            saldoOrig, saldoBRL,
+            pesoConta: totPosRef > 0 ? saldoOrig / totPosRef : 0,
+            custoAtual, ganhoAtual, precoAtual, qtdAtual,
+            rets12, nRets12: retsValid12.length, nom12, nomPer, nRetsPer: retsPer.length,
+            inf12, infPer, real12, realPer,
+            divM: mes12.map(() => 0), divMBRL: mes12.map(() => 0), div12Orig: 0, div12BRL: 0, divPerOrig: 0, dy12: 0, nMesDiv: 0,
+            anoRets, ytd, anoVals, anoValsUSD, anoPreco,
+            nMesesAno: anoRetsOk.length,
+            nValsAno: anoVals.filter((v) => v !== null).length
+          };
+        }).sort((a, b) => b.saldoBRL - a.saldoBRL);
+      };
+
       const ativosRaw = [];
       lista.forEach((c) => {
         const saldoOrig = saldoAtualDe(c);
@@ -121,6 +270,21 @@
         const nom12AA = nom12 !== null && retsValid12.length < 12 && retsValid12.length >= 2
           ? Math.pow(Math.max(0.01, 1 + nom12), 12 / retsValid12.length) - 1
           : nom12;
+
+        // série do ano civil (JAN..DEZ + YTD) para o gráfico expansível
+        const anoRets = mesesAno.map((m) => {
+          const x = c.lm[m];
+          return x && x.b > 0 ? x.g / x.b : null;
+        });
+        const anoRetsOk = anoRets.filter((v) => v !== null);
+        const ytd = anoRetsOk.length ? comp(anoRetsOk) : null;
+        const anoVals = mesesAno.map((m) => (c.of[m] !== undefined ? c.of[m] : (c.est[m] !== undefined ? c.est[m] : null)));
+        const anoValsUSD = mesesAno.map((m) => {
+          const v = c.of[m] !== undefined ? c.of[m] : (c.est[m] !== undefined ? c.est[m] : null);
+          if (v === null) return null;
+          return c.moeda === 'USD' ? v : v / (ptxA(m) || ptaxAtual);
+        });
+        const anoPreco = mesesAno.map(() => null);
 
         // retorno no período escolhido (Mês / YTD / 3m / 6m / 12m)
         const retsPer = janRet.map((m) => { const x = c.lm[m]; return x && x.b > 0 ? x.g / x.b : null; }).filter((v) => v !== null);
@@ -144,13 +308,18 @@
         // há quantos meses (até 12) o ativo está na carteira: com menos de 12, o DY não é anual
         const nMesDiv = mesDiv12.filter((m) => c.of[m] > 0 || c.est[m] > 0 || c.divOrig[m]).length;
 
+        const subAtivos = buildSubAtivos(c, saldoOrig, saldoBRL);
         const tipoDiv = div12Orig <= 0 ? 'Acumula na cota' : (/capitaliz/i.test(c.divFonte) || c.moeda === 'USD') ? 'Capitalizado' : 'Cai na conta';
         ativosRaw.push({
-          id: c.id, nome: rotulo(c), titular: c.titular, classe: c.classe || (c.moeda === 'USD' ? 'Internacional' : 'Brasil'),
+          uid: c.id, id: c.id, isSub: false, nome: rotulo(c), titular: c.titular, classe: c.classe || (c.moeda === 'USD' ? 'Internacional' : 'Brasil'),
           moeda: c.moeda, tipoDiv, saldoOrig, saldoBRL,
           rets12, nRets12: retsValid12.length, nom12, nom12AA, nomPer, nRetsPer: retsPer.length,
           inf12, infPer, real12, realPer,
-          divM, divMBRL, div12Orig, div12BRL, divPerOrig, dy12, nMesDiv
+          divM, divMBRL, div12Orig, div12BRL, divPerOrig, dy12, nMesDiv,
+          anoRets, ytd, anoVals, anoValsUSD, anoPreco,
+          nMesesAno: anoRetsOk.length,
+          nValsAno: anoVals.filter((v) => v !== null).length,
+          subAtivos
         });
       });
 
@@ -174,7 +343,10 @@
       const cons = { TODOS: consolida('TODOS'), BRL: consolida('BRL'), USD: consolida('USD') };
 
       const totalBRL = soma(ativosRaw.map((a) => a.saldoBRL));
-      ativosRaw.forEach((a) => { a.peso = totalBRL > 0 ? a.saldoBRL / totalBRL : 0; });
+      ativosRaw.forEach((a) => {
+        a.peso = totalBRL > 0 ? a.saldoBRL / totalBRL : 0;
+        (a.subAtivos || []).forEach((s) => { s.peso = totalBRL > 0 ? s.saldoBRL / totalBRL : 0; });
+      });
       ativosRaw.sort((a, b) => b.saldoBRL - a.saldoBRL);
 
       // despesas médias mensais (meses fechados: competência e caixa sem aportes)
@@ -191,6 +363,9 @@
       const mesDiv12 = window.vrMeses(sel, '12m');
       return [{
         sel, per, fimFechado, ptaxAtual, totalBRL, ativos: ativosRaw,
+        anoRef, mesesAno,
+        infAnoBRL: mesesAno.map((m) => (infMap[m] && infMap[m].ipca) || 0),
+        infAnoUSD: mesesAno.map((m) => (infMap[m] && infMap[m].cpi) || 0),
         mes12, mesDiv12, nRetPer, janRet, cons,
         ipcaM: mes12.map((m) => (infMap[m] && infMap[m].ipca) || 0),
         cpiM: mes12.map((m) => (infMap[m] && infMap[m].cpi) || 0),
@@ -249,7 +424,11 @@
 
   let C, TX, MU, FT;
   const charts = {};
+  const detCharts = {};
   let selAssetId = 'ALL';
+  let openDetailId = null;
+  let detMoeda = 'USD'; // 'USD' | 'ORIG'
+  const collapsedAccs = new Set();
   let sortKey = 'saldoBRL';
   let sortDir = -1;
   let divMode = 'BRL'; // 'BRL' | 'USD' | 'BOTH' | 'ASSET'
@@ -259,6 +438,33 @@
   let aiErro = '';
   let aiResp = null;
   try { aiResp = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch { aiResp = null; }
+
+  const findItem = (r, uid) => {
+    if (!uid || uid === 'ALL') return null;
+    for (const a of r.ativos) {
+      if (a.uid === uid || a.id === uid) return a;
+      for (const s of (a.subAtivos || [])) {
+        if (s.uid === uid) return s;
+      }
+    }
+    return null;
+  };
+  const fmtCurFull = (v, m) => (v < 0 ? '−' : '') + (m === 'USD' ? 'US$ ' : 'R$ ') + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtCurShort = (v, m) => {
+    const a = Math.abs(v);
+    const s = v < -0.5 ? '−' : '';
+    const p = m === 'USD' ? 'US$ ' : 'R$ ';
+    if (a >= 1e6) return s + p + f(a / 1e6, 2) + ' mi';
+    if (a >= 1e3) return s + p + f(a / 1e3, a < 1e4 ? 1 : 0) + ' mil';
+    return s + p + f(a, 0);
+  };
+  const fmtCurCompact = (v) => {
+    const a = Math.abs(v);
+    const s = v < -0.5 ? '−' : '';
+    if (a >= 1e6) return s + f(a / 1e6, 2) + ' mi';
+    if (a >= 1e3) return s + f(a / 1e3, a < 1e4 ? 1 : 0) + ' k';
+    return s + f(a, 0);
+  };
 
   const getConf = () => {
     const p = dash.params();
@@ -361,8 +567,314 @@
     return { tot, totBR, totUS, pBR, pUS, metaRealPond, infAA, rentAA, realAA, distMeta, rendaMetaMes, rendaRealMes, despMes };
   };
 
+  const destroyDetCharts = () => {
+    Object.keys(detCharts).forEach((k) => { if (detCharts[k]) { detCharts[k].destroy(); delete detCharts[k]; } });
+  };
+
+  // plugin de rótulos sobre cada barra — estilo do 2º print (positivos acima da barra, negativos logo acima da linha 0%)
+  const mkBarLabels = (fmtFn, isPct) => ({
+    id: isPct ? 'barLabelsPct' : 'barLabelsVal',
+    afterDatasetsDraw(chart) {
+      const meta = chart.getDatasetMeta(0);
+      if (!meta || !meta.data || !meta.data.length) return;
+      const data = chart.data.datasets[0].data;
+      const yScale = chart.scales.y;
+      const zeroY = yScale.getPixelForValue(0);
+      const ctx = chart.ctx;
+      ctx.save();
+      ctx.font = '500 11px ' + (FT || 'sans-serif');
+      ctx.fillStyle = MU;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      meta.data.forEach((bar, i) => {
+        const val = data[i];
+        if (val === null || val === undefined || !isFinite(val)) return;
+        const txt = fmtFn(val, i);
+        const y = isPct ? (val >= 0 ? bar.y - 5 : zeroY - 5) : bar.y - 5;
+        if (isPct && i === data.length - 1) ctx.fillStyle = TX; else ctx.fillStyle = MU;
+        ctx.fillText(txt, bar.x, y);
+      });
+      ctx.restore();
+    }
+  });
+
+  // painel expansível "logo abaixo" do fundo ou conta clicada
+  const buildDetalheRow = (item, r, cfg) => {
+    const tr = E('tr', 'at-det-row');
+    const td = E('td');
+    td.colSpan = 7;
+    const wrap = E('div', 'at-det-panel');
+
+    const head = E('div', 'at-det-head');
+    const hLeft = E('div');
+    const subParts = [item.classe, item.moeda === 'USD' ? 'US$' : 'R$'];
+    if (item.isin) subParts.push('ISIN/Cód: ' + item.isin);
+    if (item.isSub && item.parentNome) subParts.push('Dentro de ' + item.parentNome);
+    hLeft.append(E('div', 'at-nm', item.nome), E('div', 'at-sm', subParts.join(' · ')));
+
+    const hRight = E('div', 'gr-pills-sm');
+    if (item.moeda === 'BRL') {
+      const bOrig = E('button', 'mk-pill' + (detMoeda === 'ORIG' ? ' on' : ''), 'Ver saldo em R$');
+      bOrig.type = 'button';
+      bOrig.addEventListener('click', (ev) => { ev.stopPropagation(); detMoeda = 'ORIG'; dash.redesenhar(); });
+      const bUsd = E('button', 'mk-pill' + (detMoeda === 'USD' ? ' on' : ''), 'Ver saldo em US$');
+      bUsd.type = 'button';
+      bUsd.addEventListener('click', (ev) => { ev.stopPropagation(); detMoeda = 'USD'; dash.redesenhar(); });
+      hRight.append(bOrig, bUsd);
+    }
+    const bFechar = E('button', 'mk-pill', '✕ Fechar');
+    bFechar.type = 'button';
+    bFechar.addEventListener('click', (ev) => { ev.stopPropagation(); openDetailId = null; dash.redesenhar(); });
+    hRight.append(bFechar);
+    head.append(hLeft, hRight);
+    wrap.append(head);
+
+    // KPIs rápidos do fundo clicado
+    const showUsd = item.moeda === 'USD' || detMoeda === 'USD';
+    const moedaDisp = showUsd ? 'USD' : 'BRL';
+    const valsSerie = showUsd ? item.anoValsUSD : item.anoVals;
+    const saldoDisp = showUsd ? (item.moeda === 'USD' ? item.saldoOrig : item.saldoOrig / (r.ptaxAtual || 5.55)) : item.saldoOrig;
+
+    const kpis = E('div', 'at-det-kpis');
+    const mkK = (l, v, s, cls) => {
+      const c = E('div', 'at-det-kpi');
+      c.append(E('div', 'mk-lbl', l), E('div', 'mk-big' + (cls ? ' ' + cls : ''), v), E('div', 'mk-note mk-mute', s));
+      return c;
+    };
+    const infAno = item.moeda === 'USD' ? r.infAnoUSD : r.infAnoBRL;
+    const idxsValid = item.anoRets.map((v, i) => (v !== null ? i : -1)).filter((i) => i >= 0);
+    const infYtd = idxsValid.length ? comp(idxsValid.map((i) => infAno[i] || 0)) : 0;
+    const realYtd = item.ytd !== null ? (1 + item.ytd) / (1 + infYtd) - 1 : null;
+
+    kpis.append(
+      mkK('Saldo disponível (' + (showUsd ? 'US$' : 'R$') + ')', fmtCurShort(saldoDisp, moedaDisp), fmtCurFull(saldoDisp, moedaDisp)),
+      mkK('Participação', item.isSub ? f(item.pesoConta * 100, 1) + '% da conta' : f(item.peso * 100, 1) + '% da carteira', item.isSub ? f(item.peso * 100, 1) + '% do patrimônio total' : '≈ ' + fmtBRL(item.saldoBRL)),
+      mkK('Rentabilidade YTD (' + r.anoRef + ')', fmtPct(item.ytd, true, 2), idxsValid.length ? 'Real: ' + fmtPct(realYtd, true, 2) + ' (' + idxsValid.length + (idxsValid.length === 1 ? ' mês' : ' meses') + ' c/ extrato)' : 'Sem retorno mensal nos extratos', item.ytd === null ? 'mk-mute' : item.ytd >= 0 ? 'mk-ok' : 'mk-bad'),
+      item.custoAtual !== null && item.ganhoAtual !== null
+        ? mkK('Resultado vs. custo', fmtCurShort(item.ganhoAtual, item.moeda), 'Custo: ' + fmtCurShort(item.custoAtual, item.moeda) + (item.custoAtual > 0 ? ' (' + fmtPct(item.ganhoAtual / item.custoAtual, true, 2) + ')' : ''), item.ganhoAtual >= 0 ? 'mk-ok' : 'mk-bad')
+        : mkK('Dividendos 12m', item.div12Orig > 0 ? fmtCurShort(item.div12Orig, item.moeda) : 'Acumula na cota', item.div12Orig > 0 ? 'DY ' + f(item.dy12 * 100, 2) + '% a.a.' : 'Retorno incorporado na cota')
+    );
+    wrap.append(kpis);
+
+    // Grid com 2 gráficos lado a lado: (1) Rentabilidade mensal % + YTD estilo print 2; (2) Total disponível mês a mês em US$
+    const grid = E('div', 'at-det-grid');
+
+    const boxRet = E('div', 'at-det-box');
+    const hRet = E('div', 'gr-head');
+    hRet.append(
+      E('div', 'at-nm', 'Rentabilidade mensal (%) · ' + r.anoRef + ' + YTD'),
+      E('span', 'at-sm', idxsValid.length ? idxsValid.length + ' de 12 meses com extrato' : 'Sem extratos fechados no ano')
+    );
+    const cvRetWrap = E('div', 'at-det-cv');
+    const cvRet = E('canvas');
+    cvRet.id = 'at-det-c-ret';
+    const cvRetVazio = E('div', 'mk-sub', 'Sem dados de rentabilidade mensal nos extratos deste ativo em ' + r.anoRef + '.');
+    cvRetVazio.id = 'at-det-c-ret-vazio';
+    cvRetVazio.hidden = true;
+    cvRetWrap.append(cvRet, cvRetVazio);
+    boxRet.append(hRet, cvRetWrap);
+
+    const boxVal = E('div', 'at-det-box');
+    const hVal = E('div', 'gr-head');
+    hVal.append(
+      E('div', 'at-nm', 'Total disponível mês a mês (' + (showUsd ? 'US$' : 'R$') + ')'),
+      E('span', 'at-sm', item.nValsAno ? item.nValsAno + (item.nValsAno === 1 ? ' mês' : ' meses') + ' registrados' : 'Sem posições mensais')
+    );
+    const cvValWrap = E('div', 'at-det-cv');
+    const cvVal = E('canvas');
+    cvVal.id = 'at-det-c-val';
+    const cvValVazio = E('div', 'mk-sub', 'Sem histórico mensal de saldo para este ativo em ' + r.anoRef + '.');
+    cvValVazio.id = 'at-det-c-val-vazio';
+    cvValVazio.hidden = true;
+    cvValWrap.append(cvVal, cvValVazio);
+    boxVal.append(hVal, cvValWrap);
+
+    grid.append(boxRet, boxVal);
+    wrap.append(grid);
+
+    // Tabela compacta mês a mês (JAN .. DEZ + YTD/Atual)
+    const boxStrip = E('div', 'at-det-box');
+    boxStrip.style.padding = '10px 12px';
+    boxStrip.append(E('div', 'at-nm', 'Detalhe mês a mês (' + r.anoRef + ') — Disponível em ' + (showUsd ? 'US$' : 'R$') + ' e rentabilidade'));
+    const stWrap = E('div', 'at-det-strip-wrap');
+    const tb = E('table', 'at-det-strip');
+    const thead = E('thead');
+    const trh = E('tr');
+    trh.append(E('th', '', 'Métrica'));
+    MESES_UP.forEach((m) => trh.append(E('th', '', m)));
+    trh.append(E('th', 'at-det-ytd', 'YTD / Atual'));
+    thead.append(trh);
+
+    const tbodyS = E('tbody');
+    const trVal = E('tr');
+    trVal.append(E('td', '', 'Disponível (' + (showUsd ? 'US$' : 'R$') + ')'));
+    valsSerie.forEach((v, i) => {
+      const cell = E('td', v === null ? 'mk-mute' : '', v === null ? '—' : fmtCurCompact(v));
+      if (v !== null) setTip(cell, MESES_UP[i] + '/' + r.anoRef + ' · Saldo disponível', fmtCurFull(v, moedaDisp), item.anoRets[i] !== null ? 'Rentabilidade do mês: ' + fmtPct(item.anoRets[i], true, 2) : '');
+      trVal.append(cell);
+    });
+    const tdValFim = E('td', 'at-det-ytd', fmtCurCompact(saldoDisp));
+    setTip(tdValFim, 'Saldo atual disponível', fmtCurFull(saldoDisp, moedaDisp));
+    trVal.append(tdValFim);
+    tbodyS.append(trVal);
+
+    const trPct = E('tr');
+    trPct.append(E('td', '', 'Rent. mês (%)'));
+    item.anoRets.forEach((v, i) => {
+      const cls = v === null ? 'mk-mute' : v >= 0 ? 'mk-ok' : 'mk-bad';
+      const cell = E('td', cls, v === null ? '—' : fmtPct(v, true, 2));
+      if (v !== null) {
+        const infM = infAno[i] || 0;
+        const rl = (1 + v) / (1 + infM) - 1;
+        setTip(cell, MESES_UP[i] + '/' + r.anoRef + ' · Rentabilidade mensal', 'Nominal: ' + fmtPct(v, true, 2) + ' · Inflação (' + (item.moeda === 'USD' ? 'CPI' : 'IPCA') + '): ' + fmtPct(infM, false, 2), 'Ganho real no mês: ' + fmtPct(rl, true, 2));
+      }
+      trPct.append(cell);
+    });
+    const tdYtd = E('td', 'at-det-ytd ' + (item.ytd === null ? 'mk-mute' : item.ytd >= 0 ? 'mk-ok' : 'mk-bad'), item.ytd === null ? '—' : fmtPct(item.ytd, true, 2));
+    trPct.append(tdYtd);
+    tbodyS.append(trPct);
+
+    if (item.anoPreco && item.anoPreco.some((p) => p !== null)) {
+      const trPr = E('tr');
+      trPr.append(E('td', '', 'Cota (' + (item.moeda === 'USD' ? 'US$' : 'R$') + ')'));
+      item.anoPreco.forEach((p) => trPr.append(E('td', p === null ? 'mk-mute' : '', p === null ? '—' : f(p, 2))));
+      trPr.append(E('td', 'at-det-ytd', item.precoAtual ? f(item.precoAtual, 2) : '—'));
+      tbodyS.append(trPr);
+    }
+
+    tb.append(thead, tbodyS);
+    stWrap.append(tb);
+    boxStrip.append(stWrap);
+    wrap.append(boxStrip);
+
+    td.append(wrap);
+    tr.append(td);
+
+    // função para desenhar os 2 gráficos Chart.js assim que o <tr> entrar no DOM
+    const mountCharts = () => {
+      destroyDetCharts();
+      if (!window.Chart) return;
+
+      // 1. Gráfico de barras mensal % + YTD (estilo do 2º print)
+      const hasRet = item.anoRets.some((v) => v !== null);
+      if (hasRet) {
+        cvRet.hidden = false; cvRetVazio.hidden = true;
+        const labs = MESES_UP.concat(['YTD']);
+        const valsPct = item.anoRets.map((v) => (v === null ? null : Math.round(v * 10000) / 100)).concat([item.ytd === null ? null : Math.round(item.ytd * 10000) / 100]);
+        const bgCols = valsPct.map((_, i) => (i === 12 ? '#d9621a' : '#ef7d32'));
+        detCharts.ret = new window.Chart(cvRet, {
+          type: 'bar',
+          data: {
+            labels: labs,
+            datasets: [{ label: 'Rentabilidade (%)', data: valsPct, backgroundColor: bgCols, borderRadius: 2, maxBarThickness: 34 }]
+          },
+          plugins: [mkBarLabels((v) => (v < 0 ? '−' : '') + f(Math.abs(v), 2) + '%', true)],
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            layout: { padding: { top: 20, right: 6 } },
+            scales: {
+              x: { grid: { display: false }, border: { display: false }, ticks: { color: TX, font: { size: 11, weight: '600' } } },
+              y: {
+                grace: '22%',
+                border: { display: false },
+                grid: { color: (ctx) => (ctx.tick && Math.abs(ctx.tick.value) < 1e-9 ? TX : C.gr), lineWidth: (ctx) => (ctx.tick && Math.abs(ctx.tick.value) < 1e-9 ? 1.8 : 1) },
+                ticks: { color: MU, font: { size: 11 }, callback: (v) => f(v, 1) + '%' }
+              }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (xs) => {
+                    const i = xs[0].dataIndex;
+                    return i === 12 ? 'Acumulado YTD (' + r.anoRef + ')' : MESES_UP[i] + '/' + r.anoRef;
+                  },
+                  label: (c) => 'Rentabilidade: ' + (c.raw === null ? '—' : (c.raw > 0 ? '+' : '') + f(c.raw, 2) + '%'),
+                  footer: (xs) => {
+                    const i = xs[0].dataIndex;
+                    if (i === 12) return 'Meses com extrato: ' + idxsValid.length + '\nGanho real YTD: ' + fmtPct(realYtd, true, 2);
+                    const infM = infAno[i] || 0;
+                    const vM = item.anoRets[i];
+                    const rl = vM !== null ? (1 + vM) / (1 + infM) - 1 : null;
+                    const sM = valsSerie[i];
+                    return 'Inflação mês: ' + fmtPct(infM, false, 2) + '\nGanho real mês: ' + fmtPct(rl, true, 2) + (sM !== null ? '\nDisponível: ' + fmtCurFull(sM, moedaDisp) : '');
+                  }
+                }
+              }
+            }
+          }
+        });
+      } else {
+        cvRet.hidden = true; cvRetVazio.hidden = false;
+      }
+
+      // 2. Gráfico de barras do total disponível mês a mês em US$ (ou R$)
+      const hasVal = valsSerie.some((v) => v !== null && v > 0);
+      if (hasVal) {
+        cvVal.hidden = false; cvValVazio.hidden = true;
+        const maxV = Math.max(...valsSerie.filter((v) => v !== null), 1);
+        const divEsc = maxV >= 1e6 ? 1e6 : maxV >= 1e3 ? 1e3 : 1;
+        const sufEsc = maxV >= 1e6 ? ' mi' : maxV >= 1e3 ? ' mil' : '';
+        const valsEsc = valsSerie.map((v) => (v === null ? null : Math.round((v / divEsc) * 1000) / 1000));
+        detCharts.val = new window.Chart(cvVal, {
+          type: 'bar',
+          data: {
+            labels: MESES_UP,
+            datasets: [{ label: 'Disponível (' + (showUsd ? 'US$' : 'R$') + ')', data: valsEsc, backgroundColor: C.az, borderRadius: 3, maxBarThickness: 28 }]
+          },
+          plugins: [mkBarLabels((v) => f(v, divEsc === 1e6 ? 2 : 0) + (divEsc === 1e6 ? 'm' : divEsc === 1e3 ? 'k' : ''), false)],
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            layout: { padding: { top: 20, right: 6 } },
+            scales: {
+              x: { grid: { display: false }, border: { color: C.cz }, ticks: { color: TX, font: { size: 11, weight: '600' } } },
+              y: {
+                beginAtZero: true,
+                grace: '18%',
+                border: { display: false },
+                grid: { color: C.gr },
+                ticks: { color: MU, font: { size: 11 }, callback: (v) => (showUsd ? 'US$ ' : 'R$ ') + f(v, divEsc === 1e6 ? 1 : 0) + sufEsc }
+              }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (xs) => MESES_UP[xs[0].dataIndex] + '/' + r.anoRef,
+                  label: (c) => {
+                    const v = valsSerie[c.dataIndex];
+                    return v === null ? 'Sem dado' : fmtCurFull(v, moedaDisp);
+                  },
+                  footer: (xs) => {
+                    const i = xs[0].dataIndex;
+                    const v = valsSerie[i];
+                    if (v === null) return '';
+                    let prev = null;
+                    for (let j = i - 1; j >= 0; j--) { if (valsSerie[j] !== null) { prev = valsSerie[j]; break; } }
+                    const lines = [];
+                    if (prev !== null) {
+                      const dif = v - prev;
+                      lines.push('Variação vs. mês ant.: ' + (dif >= 0 ? '+' : '−') + fmtCurShort(Math.abs(dif), moedaDisp));
+                    }
+                    if (item.anoPreco && item.anoPreco[i]) lines.push('Cota: ' + (item.moeda === 'USD' ? 'US$ ' : 'R$ ') + f(item.anoPreco[i], 3));
+                    return lines.join('\n');
+                  }
+                }
+              }
+            }
+          }
+        });
+      } else {
+        cvVal.hidden = true; cvValVazio.hidden = false;
+      }
+    };
+
+    return { tr, mountCharts };
+  };
+
   const renderTabela = (r, cfg, ativosFilt) => {
     const tbody = $('at-tbody');
+    destroyDetCharts();
     if (!ativosFilt.length) {
       tbody.replaceChildren();
       const tr = E('tr'); const td = E('td', 'mk-sub', 'Nenhum ativo encontrado para os filtros escolhidos.'); td.colSpan = 7; tr.append(td); tbody.append(tr);
@@ -370,7 +882,7 @@
     }
 
     const use12 = r.per === '12m';
-    const rows = ativosFilt.map((a) => {
+    const enriquecer = (a) => {
       const metaRealAA = (a.moeda === 'USD' ? cfg.metaUS : cfg.metaBR) / 100;
       const nom = use12 ? a.nom12 : a.nomPer;
       const real = use12 ? a.real12 : a.realPer;
@@ -380,8 +892,9 @@
       const metaUsada = Math.pow(1 + metaRealAA, nMes / 12) - 1;
       const spread = real !== null ? real - metaUsada : null;
       return Object.assign({}, a, { nomShow: nom, realShow: real, infShow: inf, nMes, metaRealAA, metaUsada, spread });
-    });
+    };
 
+    const rows = ativosFilt.map(enriquecer);
     rows.sort((a, b) => {
       const va = a[sortKey], vb = b[sortKey];
       if (typeof va === 'string') return va.localeCompare(vb, 'pt-BR') * sortDir;
@@ -390,19 +903,59 @@
       return (na - nb) * sortDir;
     });
 
+    // atualiza rótulo do botão Expandir / Recolher detalhes
+    const compIds = rows.filter((a) => a.subAtivos && a.subAtivos.length >= 2).map((a) => a.id);
+    const btnExp = $('at-btn-expand');
+    if (btnExp) {
+      btnExp.hidden = !compIds.length;
+      const todosRecolhidos = compIds.length > 0 && compIds.every((id) => collapsedAccs.has(id));
+      btnExp.textContent = todosRecolhidos ? 'Expandir detalhes' : 'Recolher detalhes';
+    }
+
     $('at-th-nom').textContent = use12 ? 'Nominal 12m' : 'Nominal (' + (r.per === 'mes' ? (r.janRet.length ? mesTxt(r.janRet[0]) : 'mês') : r.per === 'ano' ? 'YTD' : r.per) + ')';
 
-    tbody.replaceChildren(...rows.map((a) => {
-      const tr = E('tr', 'at-row' + (selAssetId === a.id ? ' on' : '') + (hlIds.has(a.id) ? ' hi' : ''));
+    const nEsp = use12 ? 12 : r.nRetPer;
+    const trList = [];
+    let pendingMount = null;
+
+    const mkRow = (a, isSub) => {
+      const temSubs = !isSub && a.subAtivos && a.subAtivos.length >= 2;
+      const aberto = temSubs && !collapsedAccs.has(a.id);
+      const isSelected = openDetailId === a.uid || selAssetId === a.uid;
+      const tr = E('tr', 'at-row' + (isSub ? ' at-sub-row' : ' at-row-pai') + (isSelected ? ' on' : '') + (hlIds.has(a.id) ? ' hi' : ''));
       tr.addEventListener('click', () => {
-        selAssetId = a.id;
-        divMode = 'ASSET';
+        if (openDetailId === a.uid) {
+          openDetailId = null;
+        } else {
+          openDetailId = a.uid;
+          selAssetId = a.uid;
+          detMoeda = a.moeda === 'USD' ? 'USD' : 'ORIG';
+          divMode = 'ASSET';
+        }
         dash.redesenhar();
       });
 
       const tdNome = E('td');
-      tdNome.append(E('div', 'at-nm', a.nome), E('div', 'at-sm', a.classe + ' · ' + (a.moeda === 'USD' ? 'US$' : 'R$') + ' · ' + a.tipoDiv));
-      setTip(tdNome, a.nome, 'Clique para carregar o histórico mensal de rentabilidade e dividendos exclusivo deste ativo.', 'Moeda: ' + a.moeda + ' · Proventos: ' + a.tipoDiv);
+      const nmWrap = E('div', 'at-nm-wrap');
+      if (temSubs) {
+        const bExp = E('button', 'at-exp', aberto ? '▾' : '▸');
+        bExp.type = 'button';
+        bExp.setAttribute('aria-label', (aberto ? 'Recolher ' : 'Expandir ') + a.nome);
+        bExp.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (collapsedAccs.has(a.id)) collapsedAccs.delete(a.id); else collapsedAccs.add(a.id);
+          dash.redesenhar();
+        });
+        nmWrap.append(bExp);
+      }
+      nmWrap.append(E('span', 'at-nm', a.nome));
+      if (temSubs) nmWrap.append(E('span', 'at-cnt', a.subAtivos.length + ' ativos'));
+      tdNome.append(nmWrap);
+      const subLinha = isSub
+        ? a.classe + ' · ' + (a.moeda === 'USD' ? 'US$' : 'R$') + (a.isin ? ' · ' + a.isin : '') + ' · ' + f(a.pesoConta * 100, 1) + '% da conta'
+        : a.classe + ' · ' + (a.moeda === 'USD' ? 'US$' : 'R$') + ' · ' + a.tipoDiv;
+      tdNome.append(E('div', 'at-sm', subLinha));
+      setTip(tdNome, a.nome, 'Clique para abrir logo abaixo o gráfico mensal (%) + YTD e o total disponível mês a mês.', 'Moeda: ' + a.moeda + (isSub ? ' · Peso na conta: ' + f(a.pesoConta * 100, 1) + '%' : ' · Proventos: ' + a.tipoDiv));
 
       const tdSaldo = E('td', 'at-r');
       tdSaldo.append(E('div', 'at-nm', fmtOrig(a.saldoOrig, a.moeda)), E('div', 'at-sm', f(a.peso * 100, 1) + '%'));
@@ -410,9 +963,8 @@
 
       const tdNom = E('td', 'at-r ' + (a.nomShow === null ? 'mk-mute' : a.nomShow >= 0 ? '' : 'mk-bad'));
       tdNom.append(E('div', '', fmtPct(a.nomShow)));
-      const nEsp = use12 ? 12 : r.nRetPer;
       if (a.nomShow !== null && a.nMes < nEsp) tdNom.append(E('div', 'at-sm', 'em ' + a.nMes + (a.nMes === 1 ? ' mês' : ' meses')));
-      setTip(tdNom, 'Rentabilidade nominal (' + a.moeda + ')', 'Retorno composto na moeda original do ativo (Modified Dietz, igual à Seção 7), sem efeito câmbio.', a.nomShow !== null ? 'No período: ' + fmtPct(a.nomShow, true, 2) + (a.nom12 !== null && !use12 ? ' · Em 12m: ' + fmtPct(a.nom12, true, 2) : '') : 'Sem extratos fechados no período.');
+      setTip(tdNom, 'Rentabilidade nominal (' + a.moeda + ')', isSub ? 'Retorno composto mês a mês nos extratos do fundo (sem efeito câmbio).' : 'Retorno composto na moeda original do ativo (Modified Dietz, igual à Seção 7), sem efeito câmbio.', a.nomShow !== null ? 'No período: ' + fmtPct(a.nomShow, true, 2) + (a.ytd !== null ? ' · YTD ' + r.anoRef + ': ' + fmtPct(a.ytd, true, 2) : '') : 'Sem extratos fechados no período.');
 
       const tdReal = E('td', 'at-r ' + (a.realShow === null ? 'mk-mute' : a.realShow >= 0 ? 'mk-ok' : 'mk-bad'), fmtPct(a.realShow));
       setTip(tdReal, 'Ganho real acima da inflação (' + (a.moeda === 'USD' ? 'CPI' : 'IPCA') + ')', 'Desconta a inflação apenas dos meses em que o ativo teve extrato.', a.realShow !== null ? '(1 + ' + fmtPct(a.nomShow, false, 2) + ') ÷ (1 + ' + fmtPct(a.infShow, false, 2) + ') − 1 = ' + fmtPct(a.realShow, true, 2) : 'Sem extratos fechados no período.');
@@ -420,14 +972,23 @@
       const mLbl = (a.moeda === 'USD' ? 'CPI+' : 'IPCA+') + f(a.metaUsada * 100, 1) + '%';
       const tdSp = E('td', 'at-r ' + (a.spread === null ? 'mk-mute' : a.spread >= 0 ? 'mk-ok' : 'mk-bad'));
       tdSp.append(E('div', '', fmtPP(a.spread)), E('div', 'at-sm', a.spread === null ? '' : 'vs ' + mLbl));
-      setTip(tdSp, 'Ganho real vs. sua meta em ' + a.moeda, 'Compara o ganho real do ativo contra a sua meta real configurada para ' + a.moeda + ' (proporcional aos meses com extrato).', a.spread !== null ? fmtPct(a.realShow, true, 2) + ' − ' + f(a.metaUsada * 100, 2) + '% = ' + fmtPP(a.spread, 2) : 'Sem extratos fechados no período.');
+      setTip(tdSp, 'Ganho real vs. sua meta em ' + a.moeda, 'Compara o ganho real contra a sua meta real configurada para ' + a.moeda + ' (proporcional aos meses com extrato).', a.spread !== null ? fmtPct(a.realShow, true, 2) + ' − ' + f(a.metaUsada * 100, 2) + '% = ' + fmtPP(a.spread, 2) : 'Sem extratos fechados no período.');
 
       const tdDiv = E('td', 'at-r');
-      tdDiv.append(
-        E('div', 'at-nm', a.div12Orig > 0 ? f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') : ' a.a.') : '—'),
-        E('div', 'at-sm', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) : 'acumula na cota')
-      );
-      setTip(tdDiv, 'Dividendos 12m e DY exclusivo do ativo', 'DY calculado EXCLUSIVAMENTE sobre o saldo deste ativo — nunca sobre o patrimônio total geral.', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) + ' ÷ ' + fmtOrig(a.saldoOrig, a.moeda) + ' = ' + f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') + ' na carteira' : ' a.a.') : 'Sem cupons nos últimos 12m (retorno via cota).');
+      if (isSub) {
+        const temG = a.custoAtual !== null && a.ganhoAtual !== null;
+        tdDiv.append(
+          E('div', 'at-nm ' + (temG ? (a.ganhoAtual >= 0 ? 'mk-ok' : 'mk-bad') : 'mk-mute'), temG ? fmtCurShort(a.ganhoAtual, a.moeda) : '—'),
+          E('div', 'at-sm', temG ? 'vs. custo ' + fmtOrig(a.custoAtual, a.moeda) : 'acumula na cota')
+        );
+        setTip(tdDiv, 'Resultado acumulado do fundo', temG ? 'Ganho ou perda não realizado informado no último extrato do banco.' : 'Fundo sem custo médio informado no extrato.', temG ? 'Custo: ' + fmtCurFull(a.custoAtual, a.moeda) + ' · Ganho: ' + fmtCurFull(a.ganhoAtual, a.moeda) : '');
+      } else {
+        tdDiv.append(
+          E('div', 'at-nm', a.div12Orig > 0 ? f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') : ' a.a.') : '—'),
+          E('div', 'at-sm', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) : 'acumula na cota')
+        );
+        setTip(tdDiv, 'Dividendos 12m e DY exclusivo do ativo', 'DY calculado EXCLUSIVAMENTE sobre o saldo deste ativo — nunca sobre o patrimônio total geral.', a.div12Orig > 0 ? fmtOrig(a.div12Orig, a.moeda) + ' ÷ ' + fmtOrig(a.saldoOrig, a.moeda) + ' = ' + f(a.dy12 * 100, 2) + '%' + (a.nMesDiv < 12 ? ' em ' + a.nMesDiv + (a.nMesDiv === 1 ? ' mês' : ' meses') + ' na carteira' : ' a.a.') : 'Sem cupons nos últimos 12m (retorno via cota).');
+      }
 
       let st = 'Sem extrato', stCls = '', stTip = 'Ativo novo ou sem extrato fechado suficiente no período.';
       if (a.spread !== null) {
@@ -441,12 +1002,28 @@
       setTip(tdSt, 'Status: ' + st, stTip);
 
       tr.append(tdNome, tdSaldo, tdNom, tdReal, tdSp, tdDiv, tdSt);
-      return tr;
-    }));
+      trList.push(tr);
+
+      // se esta linha está aberta, insere o painel gráfico LOGO ABAIXO dela
+      if (openDetailId === a.uid) {
+        const det = buildDetalheRow(a, r, cfg);
+        trList.push(det.tr);
+        pendingMount = det.mountCharts;
+      }
+
+      // se for conta composta expandida, lista todos os fundos/ativos internos
+      if (aberto) {
+        a.subAtivos.map(enriquecer).forEach((sub) => mkRow(sub, true));
+      }
+    };
+
+    rows.forEach((a) => mkRow(a, false));
+    tbody.replaceChildren(...trList);
+    if (pendingMount) pendingMount();
   };
 
   const renderGraficos = (r, cfg, ativosFilt) => {
-    const asset = selAssetId !== 'ALL' ? r.ativos.find((a) => a.id === selAssetId) : null;
+    const asset = selAssetId !== 'ALL' ? findItem(r, selAssetId) : null;
     if (selAssetId !== 'ALL' && !asset) selAssetId = 'ALL';
 
     // ----- 1. GRÁFICO DE RENTABILIDADE HISTÓRICA -----
@@ -899,10 +1476,20 @@
     dash.redesenhar();
   }));
   $('at-btn-all').addEventListener('click', () => {
-    selAssetId = 'ALL'; hlIds.clear();
+    selAssetId = 'ALL'; openDetailId = null; hlIds.clear();
     if (divMode === 'ASSET') divMode = getConf().moeda === 'USD' ? 'USD' : getConf().moeda === 'BRL' ? 'BRL' : 'BOTH';
     dash.redesenhar();
   });
+  if ($('at-btn-expand')) {
+    $('at-btn-expand').addEventListener('click', () => {
+      const d = dash.data('ativos_ia');
+      if (d.status !== 'ok' || !d.data || !d.data[0]) return;
+      const compIds = d.data[0].ativos.filter((a) => a.subAtivos && a.subAtivos.length >= 2).map((a) => a.id);
+      const todosRecolhidos = compIds.length > 0 && compIds.every((id) => collapsedAccs.has(id));
+      if (todosRecolhidos) collapsedAccs.clear(); else compIds.forEach((id) => collapsedAccs.add(id));
+      dash.redesenhar();
+    });
+  }
   $('at-in-br').addEventListener('input', (e) => dash.setParams({ atMetaBR: parseFloat(e.target.value) }));
   $('at-in-us').addEventListener('input', (e) => dash.setParams({ atMetaUS: parseFloat(e.target.value) }));
   $('at-in-pct').addEventListener('input', (e) => dash.setParams({ atPctSacar: parseInt(e.target.value, 10) }));

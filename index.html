@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Viver de renda — painel</title>
-<link rel="stylesheet" href="css/painel.css?v=20261227d">
+<link rel="stylesheet" href="css/painel.css?v=20261229a">
 </head>
 <body>
 
@@ -335,10 +335,13 @@
       <section class="mk-box" data-atsec="ativos" id="at-tabela-sec">
         <div class="gr-head" style="margin-bottom:8px">
           <div>
-            <div class="mk-h" data-tip-t="Tabela de Rentabilidade por Ativo" data-tip="Cada ativo é medido na própria moeda (R$ contra IPCA/piso BR; US$ contra CPI/piso EUA). O DY é sempre sobre o saldo daquele ativo.">Tabela de Rentabilidade por Ativo</div>
-            <div class="mk-sub">Clique em qualquer ativo para abrir o histórico dele nos gráficos abaixo. Clique nos cabeçalhos para ordenar.</div>
+            <div class="mk-h" data-tip-t="Tabela de Rentabilidade por Ativo" data-tip="Cada ativo é medido na própria moeda (R$ contra IPCA/piso BR; US$ contra CPI/piso EUA). Contas com vários fundos (como LSJ e Itaú Miami) são detalhadas por ativo. Clique em qualquer fundo para abrir logo abaixo a rentabilidade mês a mês e o saldo em US$.">Tabela de Rentabilidade por Ativo</div>
+            <div class="mk-sub">Clique em qualquer fundo ou conta para abrir logo abaixo o gráfico mensal (%) + YTD e o total disponível mês a mês. Clique nos cabeçalhos para ordenar.</div>
           </div>
-          <button type="button" class="mk-pill" id="at-btn-all" data-tip-t="Voltar ao consolidado" data-tip="Mostra a rentabilidade consolidada da carteira inteira (ou da moeda filtrada) nos gráficos.">Ver consolidado</button>
+          <div class="gr-pills-sm">
+            <button type="button" class="mk-pill" id="at-btn-expand" data-tip-t="Expandir ou recolher fundos internos" data-tip="Mostra ou oculta os ativos individuais dentro das contas compostas (ex.: fundos dentro da LSJ, Itaú Miami, XP Internacional).">Recolher detalhes</button>
+            <button type="button" class="mk-pill" id="at-btn-all" data-tip-t="Voltar ao consolidado" data-tip="Mostra a rentabilidade consolidada da carteira inteira (ou da moeda filtrada) nos gráficos.">Ver consolidado</button>
+          </div>
         </div>
         <div class="dp-scroll">
           <table class="at-t">
@@ -442,13 +445,13 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
-<script src="js/config.js?v=20261227d"></script>
-<script src="js/runtime.js?v=20261227d"></script>
-<script src="js/calculos.js?v=20261227d"></script>
-<script src="js/desenhos.js?v=20261227d"></script>
-<script src="js/despesas.js?v=20261227d"></script>
-<script src="js/graficos.js?v=20261227d"></script>
-<script src="js/ativos.js?v=20261227d"></script>
-<script src="js/inicio.js?v=20261227d"></script>
+<script src="js/config.js?v=20261229a"></script>
+<script src="js/runtime.js?v=20261229a"></script>
+<script src="js/calculos.js?v=20261229a"></script>
+<script src="js/desenhos.js?v=20261229a"></script>
+<script src="js/despesas.js?v=20261229a"></script>
+<script src="js/graficos.js?v=20261229a"></script>
+<script src="js/ativos.js?v=20261229a"></script>
+<script src="js/inicio.js?v=20261229a"></script>
 </body>
 </html>

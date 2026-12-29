@@ -247,6 +247,36 @@ button.hz.hz-on { outline: 2px solid var(--color-fg); outline-offset: -1px; }
 .at-row:hover { background: var(--color-panel); }
 .at-row.on { background: var(--color-panel); }
 .at-row.hi { outline: 2px solid var(--color-warn); outline-offset: -2px; }
+.at-row-pai td:first-child { position: relative; }
+.at-nm-wrap { display: flex; align-items: center; gap: 6px; }
+.at-exp { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1px solid var(--color-border-line); border-radius: 5px; background: var(--color-bg); color: var(--color-fg-muted); font-size: 10px; cursor: pointer; flex: none; padding: 0; }
+.at-exp:hover { background: var(--color-panel); color: var(--color-fg); border-color: var(--color-fg-muted); }
+.at-cnt { font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: var(--color-panel); border: 1px solid var(--color-border-line); color: var(--color-fg-muted); white-space: nowrap; }
+.at-sub-row { background: rgba(128,128,120,.035); }
+.at-sub-row td { border-bottom-style: dashed; padding-top: 6px; padding-bottom: 6px; }
+.at-sub-row td:first-child { padding-left: 30px; position: relative; }
+.at-sub-row td:first-child::before { content: ""; position: absolute; left: 16px; top: 0; bottom: 0; width: 1.5px; background: var(--color-border-line); }
+.at-sub-row td:first-child::after { content: ""; position: absolute; left: 16px; top: 50%; width: 9px; height: 1.5px; background: var(--color-border-line); }
+.at-sub-row .at-nm { font-size: 12.5px; font-weight: 500; }
+.at-sub-row.on { background: rgba(239,125,50,.10); }
+.at-det-row > td { padding: 12px 14px 16px; background: var(--color-panel); border-bottom: 2px solid var(--color-border-line); }
+.at-det-panel { display: flex; flex-direction: column; gap: 12px; }
+.at-det-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 14px; }
+.at-det-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.at-det-kpi { background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.at-det-kpi .mk-lbl { font-size: 11px; }
+.at-det-kpi .mk-big { font-size: 16px; margin-top: 2px; }
+.at-det-kpi .mk-note { font-size: 11px; }
+.at-det-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+.at-det-box { background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.at-det-cv { position: relative; height: 225px; margin-top: 6px; }
+.at-det-strip-wrap { overflow-x: auto; margin-top: 8px; }
+.at-det-strip { border-collapse: collapse; width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; }
+.at-det-strip th, .at-det-strip td { padding: 5px 7px; border-bottom: 1px dashed var(--color-border-line); text-align: right; white-space: nowrap; }
+.at-det-strip th { color: var(--color-fg-muted); font-weight: 600; border-bottom-style: solid; font-size: 10.5px; }
+.at-det-strip th:first-child, .at-det-strip td:first-child { text-align: left; position: sticky; left: 0; background: var(--color-bg); font-weight: 500; color: var(--color-fg-muted); padding-right: 10px; }
+.at-det-strip tr:last-child td { border-bottom: none; }
+.at-det-ytd { font-weight: 600; background: rgba(239,125,50,.08); }
 .at-nm { font-weight: 500; font-size: 13px; }
 .at-sm { font-size: 11px; color: var(--color-fg-muted); }
 .at-ai-box { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 12px; margin: 10px 0; }
@@ -262,5 +292,5 @@ button.hz.hz-on { outline: 2px solid var(--color-fg); outline-offset: -1px; }
 .at-tooltip.on { opacity: 1; }
 .at-tt-t { font-weight: 600; margin-bottom: 4px; }
 .at-tt-f { margin-top: 6px; padding: 4px 8px; border-radius: 6px; background: var(--color-panel); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
-@media (max-width: 900px) { .at-sliders, .at-cards4, .at-ai-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .at-sliders, .at-cards4, .at-ai-grid, .at-det-grid { grid-template-columns: minmax(0, 1fr); } .at-det-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 800px) { .gr-g, .gr-kpis, .gr-dest-cards { grid-template-columns: minmax(0, 1fr); } .mk-tabs { flex-wrap: wrap; } }

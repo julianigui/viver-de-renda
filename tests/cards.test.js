@@ -243,5 +243,33 @@ confere('dividendos do bloco incluem o ativo que saiu (700)', perto(a8.cons.BRL.
 confere('custo de vida: out pela fatura (10 mil), nov pelas compras (6 mil) = média 8 mil', perto(a8.despCompMes, 8000), a8.despCompMes);
 confere('média de 12 meses da aba Despesas usa a mesma conta (8 mil)', perto(dash.data('despesas').data[0].med12, 8000), dash.data('despesas').data[0].med12);
 
+// 9. detalhamento de subativos dentro de conta composta (ex.: LSJ): agrupa por ISIN/chave, calcula retorno mensal + YTD e saldo mês a mês em US$
+dash.carregar({
+  resumo: [], orcamento: [{ orcamento_mensal: 1000 }], dividendos: [], fluxo: [], cartao: [],
+  inflacao: [{ mes: '2026-09', ptax: 5.5, ipca: 0.004, cpi: 0.002 }, { mes: '2026-10', ptax: 5.5, ipca: 0.004, cpi: 0.002 }, { mes: '2026-11', ptax: 5.5, ipca: 0.004, cpi: 0.002 }],
+  lancamentos: [
+    Object.assign(LM('G-IMIA-LSJ', '2026-09', 300000, 303000), { moeda: 'USD', nome: 'LSJ' }),
+    Object.assign(LM('G-IMIA-LSJ', '2026-10', 303000, 306000), { moeda: 'USD', nome: 'LSJ' }),
+    Object.assign(LM('G-IMIA-LSJ', '2026-11', 306000, 302000), { moeda: 'USD', nome: 'LSJ' })
+  ],
+  posicoes: [
+    { mes: '2026-09', id: 'G-IMIA-LSJ', ativo: 'Fundo Alpha Cl3', isin: 'LU0000000001', classe: 'Balanceado', moeda: 'USD', custo: 200000, preco: 100, valor: 202000, ganho: 2000, rent_mes: 0.01 },
+    { mes: '2026-10', id: 'G-IMIA-LSJ', ativo: 'Fundo Alpha Cl3', isin: 'LU0000000001', classe: 'Balanceado', moeda: 'USD', custo: 200000, preco: 102, valor: 206040, ganho: 6040, rent_mes: 0.02 },
+    { mes: '2026-11', id: 'G-IMIA-LSJ', ativo: 'Fundo Alpha Cl3', isin: 'LU0000000001', classe: 'Balanceado', moeda: 'USD', custo: 200000, preco: 100.98, valor: 203980, ganho: 3980, rent_mes: -0.01 },
+    { mes: '2026-10', id: 'G-IMIA-LSJ', ativo: 'Time deposit 17/06/2031 (5,27%)', isin: 'TD1', classe: 'Time deposit', moeda: 'USD', custo: 98000, preco: null, valor: 99000, ganho: 1000, rent_mes: 0 },
+    { mes: '2026-11', id: 'G-IMIA-LSJ', ativo: 'Time deposit 17/06/2031', isin: 'TD1', classe: 'Time deposit', moeda: 'USD', custo: 98000, preco: null, valor: 99495, ganho: 1495, rent_mes: null }
+  ]
+});
+dash.setParams({ carteira: 'Gui', mes: '2026-11', periodo: '12m' });
+const a9 = dash.data('ativos_ia').data[0];
+const lsj = a9.ativos.find((x) => x.id === 'G-IMIA-LSJ');
+const alpha = lsj && lsj.subAtivos && lsj.subAtivos.find((s) => s.isin === 'LU0000000001');
+const td = lsj && lsj.subAtivos && lsj.subAtivos.find((s) => /Time deposit/i.test(s.nome));
+confere('conta composta LSJ detalha 2 subativos ordenados por saldo', lsj && lsj.subAtivos.length === 2 && lsj.subAtivos[0] === alpha, lsj && lsj.subAtivos.length);
+confere('subativo calcula YTD composto (1,01*1,02*0,99 - 1) e saldos US$ mês a mês',
+  alpha && Math.abs(alpha.ytd - (1.01 * 1.02 * 0.99 - 1)) < 1e-9 && perto(alpha.anoValsUSD[8], 202000) && perto(alpha.anoValsUSD[10], 203980),
+  alpha && JSON.stringify({ ytd: alpha.ytd, sep: alpha.anoValsUSD[8], nov: alpha.anoValsUSD[10] }));
+confere('Time deposit calcula retorno implícito (+0,5%) quando rent_mes é nulo', td && Math.abs(td.anoRets[10] - 0.005) < 1e-9, td && td.anoRets[10]);
+
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');

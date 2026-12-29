@@ -82,7 +82,7 @@ window.VDR = (function () {
     const cartao = crt.map((r) => ({ fatura: ym(r.fatura), data: br(r.data), cartao: r.cartao, descricao: r.descricao, valor: n(r.valor) || 0, parcela: r.parcela || '', categoria: r.categoria || 'Sem categoria', hora: r.hora || null, forn: r.fornecedor || '', item: r.item || '' }));
     const orc = cfgs.find((r) => r.chave === 'orcamento_mensal');
     const orcamento = [{ orcamento_mensal: orc ? Number(orc.valor) : null }];
-    const posicoes = pos.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, ativo: r.ativo, classe: r.classe || '', moeda: r.moeda || '', valor: n(r.valor) }));
+    const posicoes = pos.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, ativo: r.ativo, isin: r.isin || '', classe: r.classe || '', moeda: r.moeda || '', qtd: n(r.quantidade), custo: n(r.custo), preco: n(r.preco), valor: n(r.valor), ganho: n(r.ganho), rent_mes: n(r.rent_mes) }));
     const lancamentos = lan.map((r) => ({ mes: ym(r.mes), id: r.ativo_id, titular: r.titular, inst: r.instituicao || '', nome: r.nome || '', classe: r.classe || '', moeda: r.moeda, finalidade: r.finalidade || '', casal: r.no_casal ? 'Sim' : 'Não', aportes: n(r.aportes) || 0, resgates: n(r.resgates) || 0, saldo_final: n(r.saldo_final), si: n(r.saldo_inicial) || 0, prov: n(r.proventos) || 0, estimativa: !!r.estimativa }));
     // conta que entra já com saldo inicial (sem extrato do mês anterior): cria o saldo do mês anterior a partir do saldo inicial
     const prim = {}; lancamentos.forEach((r) => { if (!prim[r.id] || r.mes < prim[r.id].mes) prim[r.id] = r; });
