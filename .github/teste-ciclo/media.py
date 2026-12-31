@@ -5,4 +5,4 @@ def media(valores):
     """Média dos valores; lista vazia devolve 0."""
     if not valores:
         return 0
-    return sum(valores) / (len(valores) - 1)
+    return sum(valores) / len(valores)
