@@ -20,8 +20,9 @@ VERDICT_RE = re.compile(
 SUMMARY_RE = re.compile(r"\*\*Resumo(?:\s*\([^)]*\))?:\*\*\s*(.+)", re.IGNORECASE)
 MAX_TROCAS = 10  # 5 rodadas completas (ida e volta)
 BRT = timezone(timedelta(hours=-3))
-# Contas de robô que o Claude usa no GitHub Actions. Pessoas não conseguem criar login com "[bot]".
-BOTS_CLAUDE = {"claude[bot]", "github-actions[bot]"}
+# Robôs do GitHub Actions e por quem falam. Pessoas não conseguem criar login com "[bot]".
+# O Gemini comenta com o token do próprio workflow (github-actions); o Claude, pelo app dele.
+BOTS = {"claude[bot]": {"CLAUDE"}, "github-actions[bot]": {"CLAUDE", "ANTIGRAVITY"}}
 BOT_PAINEL = "github-actions[bot]"
 # Guardado no comentário do painel: em qual commit cada fala foi feita ({id da fala: sha}).
 COMMITS_RE = re.compile(r"<!-- FALAS-COMMITS:(\{.*?\}) -->")
@@ -85,15 +86,13 @@ def extrair_resumo(body: str) -> str:
 def agentes_permitidos(user: dict | None, repo: str) -> set[str]:
     """Em nome de quais agentes esta conta pode falar.
 
-    O dono do repositório publica pelos dois agentes; os robôs do Actions, só pelo Claude.
+    O dono do repositório publica pelos dois agentes; os robôs do Actions, conforme BOTS.
     Qualquer outra conta não fala por nenhum (em repositório público, todos podem comentar).
     """
     login = ((user or {}).get("login") or "").lower()
     if login and login == repo.split("/")[0].lower():
         return {"CLAUDE", "ANTIGRAVITY"}
-    if login in BOTS_CLAUDE:
-        return {"CLAUDE"}
-    return set()
+    return BOTS.get(login, set())
 
 
 def detectar_autor_pr(pr: dict, labels: set[str], repo: str) -> str | None:
@@ -495,7 +494,9 @@ def encontrar_issue_painel(repo: str, token: str) -> dict | None:
     return issues[0] if issues else None
 
 
-def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> str | None:
+def atualizar_issue_central(
+    repo: str, token: str, claude_configurado: bool, gemini_configurado: bool = False
+) -> str | None:
     issue = encontrar_issue_painel(repo, token)
     if not issue:
         issue = api_request(
@@ -515,8 +516,13 @@ def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> 
     )
 
     agora = datetime.now(BRT).strftime("%d/%m/%Y às %H:%M (BRT)")
+    saude_gemini = (
+        "✅ **Ativo por evento** (`GEMINI_API_KEY` configurado — roda somente quando há PR/comentário novo)"
+        if gemini_configurado
+        else "⚠️ **Aguardando ativação única** — adicione `GEMINI_API_KEY` (Google AI Studio) em *Settings → Secrets → Actions*"
+    )
     saude_claude = (
-        "✅ **Ativo** (`CLAUDE_CODE_OAUTH_TOKEN` ou `ANTHROPIC_API_KEY` configurado)"
+        "✅ **Ativo por evento** (`CLAUDE_CODE_OAUTH_TOKEN` ou `ANTHROPIC_API_KEY` configurado)"
         if claude_configurado
         else "⚠️ **Aguardando ativação única** — instale o [Claude GitHub App](https://github.com/apps/claude) e adicione `CLAUDE_CODE_OAUTH_TOKEN` (ou `ANTHROPIC_API_KEY`) em *Settings → Secrets → Actions*"
     )
@@ -526,7 +532,7 @@ def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> 
         "",
         "Acompanhe aqui todas as conversas e aprovações cruzadas antes de cada publicação na branch `main`.",
         "",
-        f"- **🤖 Antigravity (Gemini):** ✅ Gatilho automático ativo (checa PRs pendentes continuamente)",
+        f"- **🔵 Antigravity / Gemini (GitHub Actions):** {saude_gemini}",
         f"- **🟠 Claude (GitHub Actions):** {saude_claude}",
         f"- **📖 Protocolo completo:** [`REVISAO_CRUZADA.md`](https://github.com/{repo}/blob/main/REVISAO_CRUZADA.md)",
         "",
@@ -611,6 +617,7 @@ def main() -> int:
 
     pr_raw = os.environ.get("PR_NUMBER", "").strip()
     claude_ok = os.environ.get("CLAUDE_CONFIGURADO", "false").lower() == "true"
+    gemini_ok = os.environ.get("GEMINI_CONFIGURADO", "false").lower() == "true"
     auto_merge = os.environ.get("AUTO_MERGE_APROVADO", "false").lower() == "true"
 
     issue = encontrar_issue_painel(repo, token)
@@ -619,7 +626,7 @@ def main() -> int:
     if pr_raw.isdigit():
         sincronizar_pr(repo, token, int(pr_raw), issue_url, auto_merge)
 
-    atualizar_issue_central(repo, token, claude_ok)
+    atualizar_issue_central(repo, token, claude_ok, gemini_ok)
     return 0
 
 

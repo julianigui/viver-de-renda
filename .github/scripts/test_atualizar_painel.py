@@ -52,6 +52,8 @@ conferir("dono aprova pelo Antigravity: pronto para deploy", meta["pronto"] and 
 do_agy = pr("dono", "<!-- AUTOR:ANTIGRAVITY -->")
 conferir("claude[bot] aprova PR do Antigravity", estado(do_agy, [fala("claude[bot]", "CLAUDE")])[1]["pronto"])
 conferir("github-actions[bot] fala pelo Claude", estado(do_agy, [fala("github-actions[bot]", "CLAUDE")])[1]["pronto"])
+conferir("Gemini (github-actions[bot]) aprova pelo Antigravity",
+         estado(do_claude, [fala("github-actions[bot]", "ANTIGRAVITY")])[1]["pronto"])
 conferir("login do dono não depende de maiúsculas", len(painel.parse_mensagens([fala("Dono", "CLAUDE")], REPO)) == 1)
 conferir("ajustes do dono tiram a aprovação",
          not estado(do_claude, [fala("dono", "ANTIGRAVITY"), fala("dono", "ANTIGRAVITY", "AJUSTES")])[1]["pronto"])
