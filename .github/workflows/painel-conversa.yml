@@ -1,0 +1,61 @@
+name: Painel Visual de Conversas
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled, closed]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  checks: read
+  statuses: write
+
+concurrency:
+  group: painel-conversa-${{ github.event.pull_request.number || github.event.issue.number || 'global' }}
+  cancel-in-progress: false
+
+jobs:
+  atualizar-painel:
+    # Bloqueia forks externos e evita loop infinito com o próprio comentário do painel
+    if: |
+      (
+        github.event_name == 'workflow_dispatch'
+      ) ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request != null &&
+        github.actor != 'github-actions[bot]' &&
+        (
+          github.actor == github.repository_owner ||
+          github.actor == 'claude[bot]' ||
+          github.event.comment.author_association == 'OWNER' ||
+          github.event.comment.author_association == 'COLLABORATOR'
+        ) &&
+        !contains(github.event.comment.body, '<!-- PAINEL-CONVERSA-AGENTES -->')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sincronizar labels, quadro do PR e painel central
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || '' }}
+          CLAUDE_CONFIGURADO: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+          AUTO_MERGE_APROVADO: ${{ vars.AUTO_MERGE_APROVADO || 'false' }}
+        run: python3 .github/scripts/atualizar_painel.py

@@ -6,7 +6,7 @@ Painel pessoal de investimentos e custo de vida do Gui. Responda sempre em portu
 Cada melhoria pedida é implantada de ponta a ponta, sem pedir ao Gui para fazer nada:
 1. mudar o código e/ou o banco;
 2. testar localmente (página abre sem erro de JavaScript, números conferem);
-3. `git commit` + `git push` na `main` (o GitHub Actions roda os testes e só publica no Pages se passarem, em ~1–2 min; se falhar, o site continua na versão anterior);
+3. abrir um **Pull Request** para `main` (com `<!-- AUTOR:CLAUDE -->` e labels `autor:claude` + `revisao:antigravity`) para a revisão cruzada automática com o Antigravity antes do merge/publicação no Pages;
 4. conferir o site publicado e avisar em 2–3 linhas o que mudou.
 Só pare para perguntar se a decisão não puder ser desfeita (apagar dados, mexer em dinheiro, mudar quem tem acesso).
 
@@ -34,3 +34,20 @@ Só pare para perguntar se a decisão não puder ser desfeita (apagar dados, mex
 - Repositório é público: nunca commitar dados financeiros (JSON de dados está no `.gitignore`), senhas ou chaves secretas.
 - Valores monetários em R$ com vírgula decimal; meses em `AAAA-MM`; no banco, `mes` = 1º dia do mês.
 - Supabase devolve no máximo 1000 linhas por consulta: o site já pagina com `range()`.
+
+---
+
+## Revisão Cruzada Obrigatória (Antigravity ↔ Claude)
+
+Antes de publicar qualquer função nova ou correção em `julianigui/viver-de-renda`, siga `REVISAO_CRUZADA.md`:
+
+1. **Nunca faça push direto nem merge na `main`.** Crie uma branch e abra um **Pull Request** com `<!-- AUTOR:CLAUDE -->` no final da descrição e labels `autor:claude` + `revisao:antigravity`.
+2. **Valide antes de abrir ou atualizar o PR:** `for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js`.
+3. **Ao revisar um PR do Antigravity (ou responder a `@claude`):**
+   - Confira diff completo, segurança (repositório público — nunca commitar segredos, tokens ou dados pessoais) e regressões.
+   - Responda em português claro no formato visual de `REVISAO_CRUZADA.md` (`### 🟠 Claude · Rodada N — ...` e `**Resumo:** ...`), encerrando OBRIGATORIAMENTE com um marcador:
+     - `<!-- VEREDITO:CLAUDE:APROVADO -->`
+     - `<!-- VEREDITO:CLAUDE:AJUSTES -->`
+     - `<!-- VEREDITO:CLAUDE:PERGUNTA -->`
+     - `<!-- VEREDITO:CLAUDE:RESPOSTA -->`
+4. **Acesso visual:** o painel central deste repositório é a Issue `#1` (fixada na aba Issues). Se o PR tiver `precisa-humano` ou atingir 5 rodadas, pare e aguarde o dono.

@@ -1,0 +1,138 @@
+name: Revisão Automática do Claude
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+  actions: read
+
+concurrency:
+  group: revisao-claude-pr-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  claude-revisao:
+    timeout-minutes: 15
+    # Repositório público: só aceita eventos do dono/colaboradores e branches do próprio repo (nunca forks)
+    if: |
+      !endsWith(github.actor, '[bot]') &&
+      (
+        github.actor == github.repository_owner ||
+        github.event.comment.author_association == 'COLLABORATOR' ||
+        github.event.pull_request.author_association == 'COLLABORATOR'
+      ) &&
+      (
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          !github.event.pull_request.draft &&
+          !startsWith(github.event.pull_request.head.ref, 'agente/') &&
+          !contains(github.event.pull_request.labels.*.name, 'autor:claude') &&
+          !contains(github.event.pull_request.labels.*.name, 'precisa-humano') &&
+          !contains(github.event.pull_request.body || '', '<!-- AUTOR:CLAUDE -->')
+        ) ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request != null &&
+          contains(github.event.comment.body, '@claude') &&
+          !contains(github.event.comment.body, '<!-- PAINEL-CONVERSA-AGENTES -->') &&
+          !contains(github.event.issue.labels.*.name, 'precisa-humano')
+        ) ||
+        (
+          github.event_name == 'pull_request_review_comment' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(github.event.comment.body, '@claude') &&
+          !contains(github.event.pull_request.labels.*.name, 'precisa-humano')
+        ) ||
+        (
+          github.event_name == 'pull_request_review' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(github.event.review.body || '', '@claude') &&
+          !contains(github.event.pull_request.labels.*.name, 'precisa-humano')
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar credenciais e limite de rodadas
+        id: precheck
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
+          HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_API: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$HAS_OAUTH" = "true" ]; then
+            echo "auth_mode=oauth" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_API" = "true" ]; then
+            echo "auth_mode=apikey" >> "$GITHUB_OUTPUT"
+          else
+            echo "auth_mode=none" >> "$GITHUB_OUTPUT"
+            echo "::warning::Nenhum secret do Claude configurado (CLAUDE_CODE_OAUTH_TOKEN ou ANTHROPIC_API_KEY)."
+            exit 0
+          fi
+
+          COUNT=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments?per_page=100" \
+            --jq '[.[] | select((.body | contains("<!-- PAINEL-CONVERSA-AGENTES -->") | not) and (.body | test("<!--\\s*VEREDITO:(CLAUDE|ANTIGRAVITY):"; "i")))] | length')
+          echo "Mensagens de agentes no PR #${PR_NUM}: ${COUNT}"
+          if [ "${COUNT:-0}" -ge 10 ]; then
+            echo "skip_limit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip_limit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout do repositório
+        if: steps.precheck.outputs.auth_mode != 'none' && steps.precheck.outputs.skip_limit == 'false'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Executar revisão cruzada com Claude (OAuth da assinatura)
+        if: steps.precheck.outputs.auth_mode == 'oauth' && steps.precheck.outputs.skip_limit == 'false'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Leia `REVISAO_CRUZADA.md` e as instruções do Claude (`CLAUDE.md` ou `.claude/CLAUDE.md`) antes de responder.
+            Você está participando da revisão cruzada automática do PR #${{ github.event.pull_request.number || github.event.issue.number }} no repositório `${{ github.repository }}` junto com o Antigravity (Gemini).
+
+            1. Veja o diff completo e os comentários existentes no PR.
+            2. Se este PR foi aberto pelo Antigravity (ou se você foi chamado para revisar): analise bugs reais, segurança (repositório público — nunca vazar segredos/chaves/dados pessoais), regressões e rode quando aplicável: `for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js`.
+            3. Se este PR foi aberto por você (`autor:claude`) e o Antigravity pediu ajustes ou fez perguntas: responda objetivamente e, se concordar com o ajuste, aplique a correção na branch do PR, valide e faça commit antes de comentar.
+            4. Responda no PR em português claro seguindo o formato visual de `REVISAO_CRUZADA.md` (cabeçalho `### 🟠 Claude · Rodada N — ...`, linha `**Resumo:** ...` em 1 frase) e terminando OBRIGATORIAMENTE com exatamente um marcador:
+               - `<!-- VEREDITO:CLAUDE:APROVADO -->`
+               - `<!-- VEREDITO:CLAUDE:AJUSTES -->`
+               - `<!-- VEREDITO:CLAUDE:PERGUNTA -->`
+               - `<!-- VEREDITO:CLAUDE:RESPOSTA -->`
+            5. Se esta execução já estiver respondendo no comentário de acompanhamento do Claude (`issue_comment`), escreva sua resposta nele sem duplicar via `gh pr comment`. Em `pull_request`, poste exatamente um comentário via `gh pr comment`.
+          claude_args: '--max-turns 12 --allowedTools "Bash(node:*),Bash(git status:*),Bash(git diff:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"'
+
+      - name: Executar revisão cruzada com Claude (API Key)
+        if: steps.precheck.outputs.auth_mode == 'apikey' && steps.precheck.outputs.skip_limit == 'false'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Leia `REVISAO_CRUZADA.md` e as instruções do Claude (`CLAUDE.md` ou `.claude/CLAUDE.md`) antes de responder.
+            Você está participando da revisão cruzada automática do PR #${{ github.event.pull_request.number || github.event.issue.number }} no repositório `${{ github.repository }}` junto com o Antigravity (Gemini).
+
+            1. Veja o diff completo e os comentários existentes no PR.
+            2. Se este PR foi aberto pelo Antigravity (ou se você foi chamado para revisar): analise bugs reais, segurança (repositório público — nunca vazar segredos/chaves/dados pessoais), regressões e rode quando aplicável: `for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js`.
+            3. Se este PR foi aberto por você (`autor:claude`) e o Antigravity pediu ajustes ou fez perguntas: responda objetivamente e, se concordar com o ajuste, aplique a correção na branch do PR, valide e faça commit antes de comentar.
+            4. Responda no PR em português claro seguindo o formato visual de `REVISAO_CRUZADA.md` (cabeçalho `### 🟠 Claude · Rodada N — ...`, linha `**Resumo:** ...` em 1 frase) e terminando OBRIGATORIAMENTE com exatamente um marcador:
+               - `<!-- VEREDITO:CLAUDE:APROVADO -->`
+               - `<!-- VEREDITO:CLAUDE:AJUSTES -->`
+               - `<!-- VEREDITO:CLAUDE:PERGUNTA -->`
+               - `<!-- VEREDITO:CLAUDE:RESPOSTA -->`
+            5. Se esta execução já estiver respondendo no comentário de acompanhamento do Claude (`issue_comment`), escreva sua resposta nele sem duplicar via `gh pr comment`. Em `pull_request`, poste exatamente um comentário via `gh pr comment`.
+          claude_args: '--max-turns 12 --allowedTools "Bash(node:*),Bash(git status:*),Bash(git diff:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"'
