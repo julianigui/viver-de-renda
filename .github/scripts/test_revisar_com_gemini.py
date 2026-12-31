@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import threading
+import time
 import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -140,6 +143,56 @@ def test_chamar_gemini_esgota_tentativas_em_resposta_vazia():
     assert len(sleeps) == 1
 
 
+def test_sdk_real_faz_uma_chamada_por_tentativa():
+    """Com o SDK real e um servidor que nunca responde: 2 tentativas = 2 chamadas, dentro do tempo."""
+    try:
+        from google import genai
+    except ImportError:
+        print("--  SDK google-genai ausente: teste com servidor local pulado")
+        return
+    chamadas = []
+
+    class Mudo(BaseHTTPRequestHandler):
+        def do_POST(self):
+            chamadas.append(self.path)
+            time.sleep(3)
+
+        def log_message(self, *args):
+            pass
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), Mudo)
+    servidor.daemon_threads = True
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    ambiente = {"GEMINI_API_KEY": "chave-de-teste", "GOOGLE_GEMINI_BASE_URL": f"http://127.0.0.1:{servidor.server_port}"}
+    antes = {k: os.environ.get(k) for k in ambiente}
+    os.environ.update(ambiente)
+
+    def medir(client):
+        chamadas.clear()
+        inicio = time.monotonic()
+        try:
+            mod.chamar_gemini("m", "sys", "inp", client=client, timeout_sec=1.0, max_tentativas=2, sleep_fn=lambda _: None)
+        except Exception as exc:
+            assert mod._erro_transitorio(exc), repr(exc)
+        else:
+            raise AssertionError("Deveria ter falhado: o servidor nunca responde")
+        return len(chamadas), time.monotonic() - inicio
+
+    try:
+        print(f"--  SDK com a repetição padrão: {medir(genai.Client())[0]} chamadas em 2 tentativas")
+        n, duracao = medir(None)
+        print(f"--  com criar_cliente(): {n} chamadas em {duracao:.1f}s")
+        assert n == 2, n
+        assert duracao < 6, duracao
+    finally:
+        servidor.shutdown()
+        for k, v in antes.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def test_ler_testes_falha_fechado_e_rejeita_unicode():
     rc, msg = mod.ler_testes("", "")
     assert rc == 1 and "não terminaram" in msg
@@ -177,6 +230,7 @@ def main() -> int:
         test_chamar_gemini_nao_repete_urllib_http_error_401,
         test_chamar_gemini_nao_repete_400_com_numero_solto_na_mensagem,
         test_chamar_gemini_esgota_tentativas_em_resposta_vazia,
+        test_sdk_real_faz_uma_chamada_por_tentativa,
         test_ler_testes_falha_fechado_e_rejeita_unicode,
         test_ler_float_env_rejeita_nan_inf,
         test_normalizar_resposta_nunca_aprova_com_teste_falhando,

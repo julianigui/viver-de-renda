@@ -228,6 +228,14 @@ def _erro_transitorio(exc: Exception) -> bool:
     return bool(_RETRYABLE_MSG_RE.search(str(exc)))
 
 
+def criar_cliente():
+    from google import genai  # import tardio para permitir testes unitários sem SDK
+
+    # O SDK repete sozinho até 5 vezes cada chamada: uma "tentativa" de 180s virava 15 min
+    # e o job era cancelado antes da segunda. attempts=1 deixa só as tentativas daqui.
+    return genai.Client(http_options={"retry_options": {"attempts": 1}})
+
+
 def chamar_gemini(
     model: str,
     system_instruction: str,
@@ -240,9 +248,7 @@ def chamar_gemini(
     sleep_fn=time.sleep,
 ) -> str:
     if client is None:
-        from google import genai  # import tardio para permitir testes unitários sem SDK
-
-        client = genai.Client()
+        client = criar_cliente()
 
     timeout_val = (
         timeout_sec

@@ -161,7 +161,7 @@ jobs:
             5. Poste SEMPRE exatamente um comentário novo com `gh pr comment ${{ steps.precheck.outputs.pr_num }}` (não existe comentário de acompanhamento nesta execução). Sem esse comentário a conversa para.
             6. A branch do PR já está em checkout. Se corrigir algo: valide, `git add` só dos arquivos alterados, `git commit`, `git push origin HEAD` e só então comente com `RESPOSTA`. Nunca faça merge, push na `main` nem push forçado.
             7. Em PR seu (`autor:claude`), encerre com `RESPOSTA` ou `PERGUNTA`, nunca com `AJUSTES`, que é só para pedir mudança no PR do outro agente.
-          claude_args: '--max-turns 40 --allowedTools "Edit,Write,Bash(node:*),Bash(python3 -m py_compile:*),Bash(python3 -I .github/scripts/test_atualizar_painel.py),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)" --disallowedTools "Bash(gh pr merge:*),Bash(git push origin main:*),Bash(git push --force:*),Bash(git push -f:*)"'
+          claude_args: '--model opus --max-turns 40 --allowedTools "Edit,Write,Bash(node:*),Bash(python3 -m py_compile:*),Bash(python3 -I .github/scripts/test_atualizar_painel.py),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)" --disallowedTools "Bash(gh pr merge:*),Bash(git push origin main:*),Bash(git push --force:*),Bash(git push -f:*)"'
 
       - name: Executar revisão cruzada com Claude (API Key)
         if: steps.precheck.outputs.auth_mode == 'apikey' && steps.precheck.outputs.skip_limit == 'false'
@@ -184,7 +184,7 @@ jobs:
             5. Poste SEMPRE exatamente um comentário novo com `gh pr comment ${{ steps.precheck.outputs.pr_num }}` (não existe comentário de acompanhamento nesta execução). Sem esse comentário a conversa para.
             6. A branch do PR já está em checkout. Se corrigir algo: valide, `git add` só dos arquivos alterados, `git commit`, `git push origin HEAD` e só então comente com `RESPOSTA`. Nunca faça merge, push na `main` nem push forçado.
             7. Em PR seu (`autor:claude`), encerre com `RESPOSTA` ou `PERGUNTA`, nunca com `AJUSTES`, que é só para pedir mudança no PR do outro agente.
-          claude_args: '--max-turns 40 --allowedTools "Edit,Write,Bash(node:*),Bash(python3 -m py_compile:*),Bash(python3 -I .github/scripts/test_atualizar_painel.py),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)" --disallowedTools "Bash(gh pr merge:*),Bash(git push origin main:*),Bash(git push --force:*),Bash(git push -f:*)"'
+          claude_args: '--model opus --max-turns 40 --allowedTools "Edit,Write,Bash(node:*),Bash(python3 -m py_compile:*),Bash(python3 -I .github/scripts/test_atualizar_painel.py),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)" --disallowedTools "Bash(gh pr merge:*),Bash(git push origin main:*),Bash(git push --force:*),Bash(git push -f:*)"'
 
       # Sem resposta a conversa ficaria parada em silêncio: melhor falhar e o GitHub avisar o dono.
       - name: Conferir se o Claude respondeu no PR
