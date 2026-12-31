@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,6 +20,11 @@ VERDICT_RE = re.compile(
 )
 MAX_TROCAS = 10  # 5 rodadas completas
 MAX_DIFF_CHARS = 90_000
+DEFAULT_TIMEOUT_SEC = 90.0
+DEFAULT_MAX_TENTATIVAS = 3
+DEFAULT_THINKING_LEVEL = "medium"
+VALID_THINKING_LEVELS = {"minimal", "low", "medium", "high"}
+RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 
 def api_request(method: str, path: str, token: str, payload: dict | list | None = None, accept: str = "application/vnd.github+json"):
@@ -132,7 +139,7 @@ def precisa_rodar_gemini(
 
 def ler_testes(rc: str, saida: str) -> tuple[int, str]:
     """Resultado do job sem chaves. Sem resultado conta como falha: nunca aprova no escuro."""
-    if not (rc.strip().isascii() and rc.strip().isdigit()):
+    if not rc.strip().isdigit():
         return 1, "(Os testes não terminaram: veja o job testes-sem-chaves.)"
     return int(rc), saida.strip() or "(sem saída)"
 
@@ -168,20 +175,122 @@ def normalizar_resposta(texto: str, rodada: int, testes_ok: bool) -> tuple[str, 
     return final, veredito
 
 
-def chamar_gemini(model: str, system_instruction: str, user_input: str) -> str:
-    from google import genai  # import tardio para permitir testes unitários sem SDK
+def _ler_float_env(nome: str, padrao: float, minimo: float, maximo: float) -> float:
+    import math
 
-    client = genai.Client()
-    interaction = client.interactions.create(
-        model=model,
-        system_instruction=system_instruction,
-        input=user_input,
-        store=False,
+    raw = os.environ.get(nome, "").strip()
+    if not raw:
+        return padrao
+    try:
+        val = float(raw)
+    except ValueError:
+        return padrao
+    if not math.isfinite(val):
+        return padrao
+    return max(minimo, min(maximo, val))
+
+
+def _ler_int_env(nome: str, padrao: int, minimo: int, maximo: int) -> int:
+    raw = os.environ.get(nome, "").strip()
+    if not raw:
+        return padrao
+    try:
+        val = int(raw)
+    except ValueError:
+        return padrao
+    return max(minimo, min(maximo, val))
+
+
+def _ler_thinking_level() -> str:
+    raw = os.environ.get("GEMINI_THINKING_LEVEL", DEFAULT_THINKING_LEVEL).strip().lower()
+    return raw if raw in VALID_THINKING_LEVELS else DEFAULT_THINKING_LEVEL
+
+
+def _erro_transitorio(exc: Exception) -> bool:
+    """Identifica erros temporários (timeout, rede, 429/5xx, resposta vazia) que merecem retry."""
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+        return True
+    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        return status in RETRYABLE_STATUS_CODES
+    nome = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    if any(k in nome for k in ("timeout", "connect", "network", "unavailable", "ratelimit")):
+        return True
+    if any(k in msg for k in ("timed out", "timeout", "429", "503", "502", "504", "500", "unavailable", "resource_exhausted", "overloaded", "resposta vazia")):
+        return True
+    return False
+
+
+def chamar_gemini(
+    model: str,
+    system_instruction: str,
+    user_input: str,
+    *,
+    client=None,
+    timeout_sec: float | None = None,
+    max_tentativas: int | None = None,
+    thinking_level: str | None = None,
+    sleep_fn=time.sleep,
+) -> str:
+    if client is None:
+        from google import genai  # import tardio para permitir testes unitários sem SDK
+
+        client = genai.Client()
+
+    timeout_val = (
+        timeout_sec
+        if timeout_sec is not None
+        else _ler_float_env("GEMINI_TIMEOUT_SEC", DEFAULT_TIMEOUT_SEC, 10.0, 300.0)
     )
-    texto = (interaction.output_text or "").strip()
-    if not texto:
-        raise RuntimeError("Gemini retornou resposta vazia.")
-    return texto
+    tentativas = (
+        max_tentativas
+        if max_tentativas is not None
+        else _ler_int_env("GEMINI_MAX_TENTATIVAS", DEFAULT_MAX_TENTATIVAS, 1, 5)
+    )
+    thinking = thinking_level if thinking_level in VALID_THINKING_LEVELS else _ler_thinking_level()
+
+    ultimo_erro: Exception | None = None
+    for tentativa in range(1, tentativas + 1):
+        inicio = time.monotonic()
+        print(
+            f"Chamando Gemini: tentativa {tentativa}/{tentativas} "
+            f"(modelo={model}, timeout={timeout_val:.0f}s, thinking={thinking})",
+            flush=True,
+        )
+        try:
+            interaction = client.interactions.create(
+                model=model,
+                system_instruction=system_instruction,
+                input=user_input,
+                generation_config={"thinking_level": thinking},
+                store=False,
+                timeout=timeout_val,
+            )
+            texto = (interaction.output_text or "").strip()
+            if not texto:
+                raise RuntimeError("Gemini retornou resposta vazia.")
+            duracao = time.monotonic() - inicio
+            print(f"Gemini respondeu em {duracao:.1f}s (tentativa {tentativa}/{tentativas}).", flush=True)
+            return texto
+        except Exception as exc:
+            ultimo_erro = exc
+            duracao = time.monotonic() - inicio
+            transitorio = _erro_transitorio(exc)
+            print(
+                f"Falha na tentativa {tentativa}/{tentativas} após {duracao:.1f}s "
+                f"({type(exc).__name__}: {exc}) [transitorio={transitorio}]",
+                file=sys.stderr,
+                flush=True,
+            )
+            if not transitorio or tentativa >= tentativas:
+                raise
+            espera = (5.0 * (2 ** (tentativa - 1))) + random.uniform(0.0, 3.0)
+            print(f"Aguardando {espera:.1f}s antes da próxima tentativa...", flush=True)
+            sleep_fn(espera)
+
+    assert ultimo_erro is not None
+    raise ultimo_erro
 
 
 def main() -> int:
