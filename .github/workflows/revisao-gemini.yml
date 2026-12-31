@@ -1,0 +1,135 @@
+name: Revisão Automática do Gemini (Antigravity)
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Número do PR para revisar manualmente"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  checks: read
+  statuses: write
+
+concurrency:
+  group: revisao-gemini-pr-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  gemini-revisao:
+    timeout-minutes: 10
+    if: |
+      (
+        github.event_name == 'workflow_dispatch'
+      ) ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        !github.event.pull_request.draft &&
+        !contains(github.event.pull_request.labels.*.name, 'precisa-humano') &&
+        !contains(github.event.pull_request.labels.*.name, 'autor:antigravity') &&
+        !contains(github.event.pull_request.body || '', '<!-- AUTOR:ANTIGRAVITY -->')
+      ) ||
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request != null &&
+        github.actor != 'github-actions[bot]' &&
+        (
+          github.actor == github.repository_owner ||
+          github.actor == 'claude[bot]' ||
+          github.event.comment.author_association == 'OWNER' ||
+          github.event.comment.author_association == 'COLLABORATOR'
+        ) &&
+        !contains(github.event.comment.body, '<!-- PAINEL-CONVERSA-AGENTES -->') &&
+        !contains(github.event.issue.labels.*.name, 'precisa-humano') &&
+        (
+          contains(github.event.comment.body, '<!-- VEREDITO:CLAUDE:AJUSTES -->') ||
+          contains(github.event.comment.body, '<!-- VEREDITO:CLAUDE:PERGUNTA -->') ||
+          contains(github.event.comment.body, '<!-- VEREDITO:CLAUDE:RESPOSTA -->') ||
+          contains(github.event.comment.body, '@antigravity') ||
+          contains(github.event.comment.body, '@gemini')
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar se GEMINI_API_KEY está configurado
+        id: check
+        env:
+          HAS_GEMINI: ${{ secrets.GEMINI_API_KEY != '' }}
+        run: |
+          if [ "$HAS_GEMINI" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secret GEMINI_API_KEY não configurado — adicione em Settings > Secrets > Actions para ativar a revisão automática do Gemini por evento."
+          fi
+
+      - name: Checkout da branch do PR
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || '' }}
+          fetch-depth: 1
+
+      - name: Sincronizar código do PR e scripts confiáveis da main
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            gh pr checkout "$PR_NUM"
+          fi
+          git fetch origin main --depth=1
+          git checkout origin/main -- .github/scripts/ REVISAO_CRUZADA.md || true
+
+      - name: Configurar Python e Node
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar SDK oficial google-genai
+        if: steps.check.outputs.enabled == 'true'
+        run: pip install --quiet --upgrade "google-genai>=3.8.0"
+
+      - name: Executar revisão cruzada com Gemini
+        id: gemini
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-helium' }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+          COMMENT_BODY: ${{ github.event.comment.body || '' }}
+          TEST_CMD: 'python3 -m py_compile .github/scripts/*.py && for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js'
+        run: python3 .github/scripts/revisar_com_gemini.py
+
+      - name: Atualizar Painel Visual, Labels e Status imediatamente
+        if: steps.check.outputs.enabled == 'true' && steps.gemini.outputs.veredito != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: issue_comment
+          EVENT_ACTION: created
+          PR_NUMBER: ${{ steps.gemini.outputs.pr_number }}
+          CLAUDE_CONFIGURADO: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+          GEMINI_CONFIGURADO: ${{ secrets.GEMINI_API_KEY != '' }}
+          AUTO_MERGE_APROVADO: ${{ vars.AUTO_MERGE_APROVADO || 'false' }}
+        run: python3 .github/scripts/atualizar_painel.py

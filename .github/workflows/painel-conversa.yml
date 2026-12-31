@@ -57,5 +57,6 @@ jobs:
           EVENT_ACTION: ${{ github.event.action }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || '' }}
           CLAUDE_CONFIGURADO: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+          GEMINI_CONFIGURADO: ${{ secrets.GEMINI_API_KEY != '' }}
           AUTO_MERGE_APROVADO: ${{ vars.AUTO_MERGE_APROVADO || 'false' }}
         run: python3 .github/scripts/atualizar_painel.py

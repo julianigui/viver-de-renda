@@ -437,7 +437,9 @@ def encontrar_issue_painel(repo: str, token: str) -> dict | None:
     return issues[0] if issues else None
 
 
-def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> str | None:
+def atualizar_issue_central(
+    repo: str, token: str, claude_configurado: bool, gemini_configurado: bool = False
+) -> str | None:
     issue = encontrar_issue_painel(repo, token)
     if not issue:
         issue = api_request(
@@ -457,8 +459,13 @@ def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> 
     )
 
     agora = datetime.now(BRT).strftime("%d/%m/%Y às %H:%M (BRT)")
+    saude_gemini = (
+        "✅ **Ativo por evento** (`GEMINI_API_KEY` configurado — roda somente quando há PR/comentário novo)"
+        if gemini_configurado
+        else "⚠️ **Aguardando ativação única** — adicione `GEMINI_API_KEY` (Google AI Studio) em *Settings → Secrets → Actions*"
+    )
     saude_claude = (
-        "✅ **Ativo** (`CLAUDE_CODE_OAUTH_TOKEN` ou `ANTHROPIC_API_KEY` configurado)"
+        "✅ **Ativo por evento** (`CLAUDE_CODE_OAUTH_TOKEN` ou `ANTHROPIC_API_KEY` configurado)"
         if claude_configurado
         else "⚠️ **Aguardando ativação única** — instale o [Claude GitHub App](https://github.com/apps/claude) e adicione `CLAUDE_CODE_OAUTH_TOKEN` (ou `ANTHROPIC_API_KEY`) em *Settings → Secrets → Actions*"
     )
@@ -468,7 +475,7 @@ def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> 
         "",
         "Acompanhe aqui todas as conversas e aprovações cruzadas antes de cada publicação na branch `main`.",
         "",
-        f"- **🤖 Antigravity (Gemini):** ✅ Gatilho automático ativo (checa PRs pendentes continuamente)",
+        f"- **🔵 Antigravity / Gemini (GitHub Actions):** {saude_gemini}",
         f"- **🟠 Claude (GitHub Actions):** {saude_claude}",
         f"- **📖 Protocolo completo:** [`REVISAO_CRUZADA.md`](https://github.com/{repo}/blob/main/REVISAO_CRUZADA.md)",
         "",
@@ -553,6 +560,7 @@ def main() -> int:
     event_action = os.environ.get("EVENT_ACTION", "")
     pr_raw = os.environ.get("PR_NUMBER", "").strip()
     claude_ok = os.environ.get("CLAUDE_CONFIGURADO", "false").lower() == "true"
+    gemini_ok = os.environ.get("GEMINI_CONFIGURADO", "false").lower() == "true"
     auto_merge = os.environ.get("AUTO_MERGE_APROVADO", "false").lower() == "true"
 
     issue = encontrar_issue_painel(repo, token)
@@ -561,7 +569,7 @@ def main() -> int:
     if pr_raw.isdigit():
         sincronizar_pr(repo, token, int(pr_raw), event_name, event_action, issue_url, auto_merge)
 
-    atualizar_issue_central(repo, token, claude_ok)
+    atualizar_issue_central(repo, token, claude_ok, gemini_ok)
     return 0
 
 
