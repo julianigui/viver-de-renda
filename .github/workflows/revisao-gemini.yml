@@ -159,6 +159,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-helium' }}
+          GEMINI_THINKING_LEVEL: ${{ vars.GEMINI_THINKING_LEVEL || '' }}
+          GEMINI_TIMEOUT_SEC: ${{ vars.GEMINI_TIMEOUT_SEC || '' }}
+          GEMINI_MAX_TENTATIVAS: ${{ vars.GEMINI_MAX_TENTATIVAS || '' }}
           EVENT_NAME: ${{ github.event_name }}
           EVENT_ACTION: ${{ github.event.action }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
