@@ -389,6 +389,21 @@ def render_painel_pr(
     return "\n".join(linhas)
 
 
+
+def eh_pr_rotina(labels: set[str]) -> bool:
+    """Identifica PRs abertos por rotinas agendadas (ex.: rotina:disponibilidade, rotina:cybersec)."""
+    return any(lbl.strip().lower().startswith("rotina:") for lbl in labels)
+
+
+def auto_merge_permitido(auto_merge: bool, pr: dict, meta: dict, labels: set[str]) -> bool:
+    """PRs de rotinas agendadas nunca entram por auto-merge; exigem clique humano final."""
+    if not auto_merge or pr.get("state") != "open" or not meta.get("pronto") or pr.get("draft"):
+        return False
+    if eh_pr_rotina(labels):
+        return False
+    return True
+
+
 def sincronizar_pr(
     repo: str,
     token: str,
@@ -445,7 +460,10 @@ def sincronizar_pr(
             st_desc = "Pausado: limite de 5 rodadas — decisão humana necessária"
         elif meta["pronto"]:
             st_state = "success"
-            st_desc = "Aprovado por Antigravity e Claude — pronto para deploy!"
+            if eh_pr_rotina(novas_labels | labels_atuais):
+                st_desc = "Aprovado por Antigravity e Claude — PR de rotina aguarda merge manual"
+            else:
+                st_desc = "Aprovado por Antigravity e Claude — pronto para deploy!"
         elif meta["vez"] == "CLAUDE":
             st_state = "pending"
             st_desc = f"Rodada {meta['rodada']}/5 — aguardando resposta do Claude"
@@ -471,7 +489,7 @@ def sincronizar_pr(
         except RuntimeError as exc:
             print(f"Aviso ao publicar commit status: {exc}", file=sys.stderr)
 
-    if auto_merge and pr.get("state") == "open" and meta["pronto"] and not pr.get("draft"):
+    if auto_merge_permitido(auto_merge, pr, meta, novas_labels | labels_atuais):
         head_sha = pr["head"]["sha"]
         runs = api_request("GET", f"/repos/{repo}/commits/{head_sha}/check-runs", token)
         check_runs = [r for r in runs.get("check_runs", []) if r.get("name") != "atualizar-painel"]

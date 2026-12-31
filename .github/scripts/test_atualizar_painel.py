@@ -106,5 +106,28 @@ corpo = painel.render_painel_pr(do_claude, meta, [{**msgs[0], "html_url": "#"}],
 conferir("painel guarda e relê os commits das falas",
          painel.json.loads(painel.COMMITS_RE.search(corpo).group(1)) == {"1": "A"} and "(commit anterior)" in corpo)
 
+
+# PRs de rotina (rotina:*) preservam a label e nunca entram por auto-merge
+pr_aberto = {"state": "open", "draft": False}
+pr_rascunho = {"state": "open", "draft": True}
+meta_ok = {"pronto": True}
+conferir("auto-merge permitido em PR comum aprovado",
+         painel.auto_merge_permitido(True, pr_aberto, meta_ok, {"pronto-para-deploy"}))
+conferir("auto-merge bloqueado quando AUTO_MERGE_APROVADO=false",
+         not painel.auto_merge_permitido(False, pr_aberto, meta_ok, {"pronto-para-deploy"}))
+conferir("auto-merge bloqueado em draft",
+         not painel.auto_merge_permitido(True, pr_rascunho, meta_ok, {"pronto-para-deploy"}))
+conferir("auto-merge bloqueado para rotina:disponibilidade",
+         not painel.auto_merge_permitido(True, pr_aberto, meta_ok, {"pronto-para-deploy", "rotina:disponibilidade"}))
+conferir("auto-merge bloqueado para rotina:cybersec",
+         not painel.auto_merge_permitido(True, pr_aberto, meta_ok, {"pronto-para-deploy", "rotina:cybersec"}))
+conferir("auto-merge bloqueado para label rotina:* independente de maiúsculas",
+         not painel.auto_merge_permitido(True, pr_aberto, meta_ok, {"pronto-para-deploy", "ROTINA:Extra"}))
+novas_rot, meta_rot = estado(do_agy, [fala("claude[bot]", "CLAUDE")], labels={"rotina:disponibilidade"})
+conferir("label rotina:* é preservada no cálculo de labels e bloqueia auto-merge",
+         "rotina:disponibilidade" in novas_rot
+         and meta_rot["pronto"]
+         and not painel.auto_merge_permitido(True, pr_aberto, meta_rot, novas_rot))
+
 print("\n==> " + ("TODOS OK" if not falhas else f"{len(falhas)} FALHA(S): " + "; ".join(falhas)))
 sys.exit(1 if falhas else 0)
