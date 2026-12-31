@@ -6,7 +6,7 @@ Painel pessoal de investimentos e custo de vida do Gui. Responda sempre em portu
 Cada melhoria pedida é implantada de ponta a ponta, sem pedir ao Gui para fazer nada:
 1. mudar o código e/ou o banco;
 2. testar localmente (página abre sem erro de JavaScript, números conferem);
-3. `git commit` + `git push` na `main` (o GitHub Pages publica sozinho em ~1 min);
+3. `git commit` + `git push` na `main` (o GitHub Actions roda os testes e só publica no Pages se passarem, em ~1–2 min; se falhar, o site continua na versão anterior);
 4. conferir o site publicado e avisar em 2–3 linhas o que mudou.
 Só pare para perguntar se a decisão não puder ser desfeita (apagar dados, mexer em dinheiro, mudar quem tem acesso).
 
