@@ -16,6 +16,8 @@ jobs:
         run: for f in js/*.js; do node --check "$f"; done
       - name: Testes de cálculo
         run: node tests/cards.test.js
+      - name: Testes do painel de revisão cruzada
+        run: python3 -I .github/scripts/test_atualizar_painel.py
 
   # Só publica no GitHub Pages se os testes acima passarem e houver revisão cruzada (e nunca a partir de um PR).
   publicar:

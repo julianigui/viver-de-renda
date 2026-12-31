@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   claude-revisao:
-    timeout-minutes: 15
+    timeout-minutes: 20
     # Repositório público: só aceita eventos do dono/colaboradores e branches do próprio repo (nunca forks)
     if: |
       (
@@ -82,6 +82,7 @@ jobs:
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_API: ${{ secrets.ANTHROPIC_API_KEY != '' }}
         run: |
+          echo "inicio=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           if [ "$HAS_OAUTH" = "true" ]; then
             echo "auth_mode=oauth" >> "$GITHUB_OUTPUT"
           elif [ "$HAS_API" = "true" ]; then
@@ -94,26 +95,37 @@ jobs:
 
           PR_NUM="$DIRECT_PR"
           if [ "$EVENT_NAME" = "workflow_run" ]; then
-            PR_NUM=$(gh pr list --repo "${{ github.repository }}" --state open --label "revisao:claude" \
-              --json number,labels,isDraft,headRepository --limit 5 \
-              --jq '[.[] | select(.isDraft == false and .headRepository.name == "'"${{ github.event.repository.name }}"'" and ([.labels[].name] | index("precisa-humano") | not))] | .[0].number // empty')
+            PR_NUM=""
+            CANDIDATOS=$(gh pr list --repo "${{ github.repository }}" --state open --label "revisao:claude" \
+              --json number,labels,isDraft,headRepository,headRepositoryOwner --limit 20 \
+              --jq '[.[] | select(.isDraft == false and (.headRepositoryOwner.login + "/" + .headRepository.name | ascii_downcase) == ("${{ github.repository }}" | ascii_downcase) and ([.labels[].name] | index("precisa-humano") | not))] | .[].number')
+            for N in $CANDIDATOS; do
+              LAST_AGENT=$(gh api "repos/${{ github.repository }}/issues/${N}/comments?per_page=100" \
+                --jq '[.[] | select(.user.login | ascii_downcase | . == ("${{ github.repository_owner }}" | ascii_downcase) or . == "claude[bot]" or . == "github-actions[bot]") | select((.body | contains("<!-- PAINEL-CONVERSA-AGENTES -->") | not) and (.body | test("<!--\\s*VEREDITO:(CLAUDE|ANTIGRAVITY):"; "i")))] | last | .body // ""')
+              if printf '%s' "$LAST_AGENT" | grep -qE '<!--\s*VEREDITO:ANTIGRAVITY:(AJUSTES|PERGUNTA|RESPOSTA)\s*-->'; then
+                PR_NUM="$N"
+                break
+              fi
+            done
             if [ -z "$PR_NUM" ]; then
-              echo "Nenhum PR aguardando Claude após rodada do Gemini."
-              echo "skip_limit=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            LAST_AGENT=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments?per_page=100" \
-              --jq '[.[] | select((.body | contains("<!-- PAINEL-CONVERSA-AGENTES -->") | not) and (.body | test("<!--\\s*VEREDITO:(CLAUDE|ANTIGRAVITY):"; "i")))] | last | .body // ""')
-            if ! echo "$LAST_AGENT" | grep -qE '<!--\s*VEREDITO:ANTIGRAVITY:(AJUSTES|PERGUNTA|RESPOSTA)\s*-->'; then
-              echo "Última fala no PR #${PR_NUM} não pede réplica do Claude — encerrando."
+              echo "Nenhum PR aguardando réplica do Claude após rodada do Gemini."
               echo "skip_limit=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           fi
 
+          # Comentários não dizem de onde vem o PR: nunca rodar com código de fork.
+          PR=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUM}")
+          if [ "$(printf '%s' "$PR" | jq -r '.head.repo.full_name')" != "${{ github.repository }}" ]; then
+            echo "auth_mode=none" >> "$GITHUB_OUTPUT"
+            echo "::warning::PR vindo de fork: revisão automática desligada, decisão do dono."
+            exit 0
+          fi
+          printf 'branch=%s\n' "$(printf '%s' "$PR" | jq -r '.head.ref')" >> "$GITHUB_OUTPUT"
           echo "pr_num=${PR_NUM}" >> "$GITHUB_OUTPUT"
+
           COUNT=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments?per_page=100" \
-            --jq '[.[] | select((.body | contains("<!-- PAINEL-CONVERSA-AGENTES -->") | not) and (.body | test("<!--\\s*VEREDITO:(CLAUDE|ANTIGRAVITY):"; "i")))] | length')
+            --jq '[.[] | select(.user.login | ascii_downcase | . == ("${{ github.repository_owner }}" | ascii_downcase) or . == "claude[bot]" or . == "github-actions[bot]") | select((.body | contains("<!-- PAINEL-CONVERSA-AGENTES -->") | not) and (.body | test("<!--\\s*VEREDITO:(CLAUDE|ANTIGRAVITY):"; "i")))] | length')
           echo "Mensagens de agentes no PR #${PR_NUM}: ${COUNT}"
           if [ "${COUNT:-0}" -ge 10 ]; then
             echo "skip_limit=true" >> "$GITHUB_OUTPUT"
@@ -125,7 +137,8 @@ jobs:
         if: steps.precheck.outputs.auth_mode != 'none' && steps.precheck.outputs.skip_limit == 'false'
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          ref: ${{ steps.precheck.outputs.branch }}
+          fetch-depth: 0
 
       - name: Executar revisão cruzada com Claude (OAuth da assinatura)
         if: steps.precheck.outputs.auth_mode == 'oauth' && steps.precheck.outputs.skip_limit == 'false'
@@ -145,8 +158,10 @@ jobs:
                - `<!-- VEREDITO:CLAUDE:AJUSTES -->`
                - `<!-- VEREDITO:CLAUDE:PERGUNTA -->`
                - `<!-- VEREDITO:CLAUDE:RESPOSTA -->`
-            5. Se esta execução já estiver respondendo no comentário de acompanhamento do Claude (`issue_comment`), escreva sua resposta nele sem duplicar via `gh pr comment`. Em `pull_request` ou `workflow_run`, poste exatamente um comentário via `gh pr comment ${{ steps.precheck.outputs.pr_num }}`.
-          claude_args: '--max-turns 12 --allowedTools "Bash(node:*),Bash(git status:*),Bash(git diff:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"'
+            5. Poste SEMPRE exatamente um comentário novo com `gh pr comment ${{ steps.precheck.outputs.pr_num }}` (não existe comentário de acompanhamento nesta execução). Sem esse comentário a conversa para.
+            6. A branch do PR já está em checkout. Se corrigir algo: valide, `git add` só dos arquivos alterados, `git commit`, `git push origin HEAD` e só então comente com `RESPOSTA`. Nunca faça merge, push na `main` nem push forçado.
+            7. Em PR seu (`autor:claude`), encerre com `RESPOSTA` ou `PERGUNTA`, nunca com `AJUSTES`, que é só para pedir mudança no PR do outro agente.
+          claude_args: '--max-turns 40 --allowedTools "Edit,Write,Bash(node:*),Bash(python3 -m py_compile:*),Bash(python3 -I .github/scripts/test_atualizar_painel.py),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)" --disallowedTools "Bash(gh pr merge:*),Bash(git push origin main:*),Bash(git push --force:*),Bash(git push -f:*)"'
 
       - name: Executar revisão cruzada com Claude (API Key)
         if: steps.precheck.outputs.auth_mode == 'apikey' && steps.precheck.outputs.skip_limit == 'false'
@@ -166,5 +181,22 @@ jobs:
                - `<!-- VEREDITO:CLAUDE:AJUSTES -->`
                - `<!-- VEREDITO:CLAUDE:PERGUNTA -->`
                - `<!-- VEREDITO:CLAUDE:RESPOSTA -->`
-            5. Se esta execução já estiver respondendo no comentário de acompanhamento do Claude (`issue_comment`), escreva sua resposta nele sem duplicar via `gh pr comment`. Em `pull_request` ou `workflow_run`, poste exatamente um comentário via `gh pr comment ${{ steps.precheck.outputs.pr_num }}`.
-          claude_args: '--max-turns 12 --allowedTools "Bash(node:*),Bash(git status:*),Bash(git diff:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"'
+            5. Poste SEMPRE exatamente um comentário novo com `gh pr comment ${{ steps.precheck.outputs.pr_num }}` (não existe comentário de acompanhamento nesta execução). Sem esse comentário a conversa para.
+            6. A branch do PR já está em checkout. Se corrigir algo: valide, `git add` só dos arquivos alterados, `git commit`, `git push origin HEAD` e só então comente com `RESPOSTA`. Nunca faça merge, push na `main` nem push forçado.
+            7. Em PR seu (`autor:claude`), encerre com `RESPOSTA` ou `PERGUNTA`, nunca com `AJUSTES`, que é só para pedir mudança no PR do outro agente.
+          claude_args: '--max-turns 40 --allowedTools "Edit,Write,Bash(node:*),Bash(python3 -m py_compile:*),Bash(python3 -I .github/scripts/test_atualizar_painel.py),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)" --disallowedTools "Bash(gh pr merge:*),Bash(git push origin main:*),Bash(git push --force:*),Bash(git push -f:*)"'
+
+      # Sem resposta a conversa ficaria parada em silêncio: melhor falhar e o GitHub avisar o dono.
+      - name: Conferir se o Claude respondeu no PR
+        if: steps.precheck.outputs.auth_mode != 'none' && steps.precheck.outputs.skip_limit == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUM: ${{ steps.precheck.outputs.pr_num }}
+          INICIO: ${{ steps.precheck.outputs.inicio }}
+        run: |
+          N=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments?since=${INICIO}&per_page=100" \
+            --jq "[.[] | select(.created_at >= \"${INICIO}\") | select(.body | test(\"<!--\\\\s*VEREDITO:CLAUDE:\"; \"i\"))] | length")
+          if [ "${N:-0}" -eq 0 ]; then
+            echo "::error::O Claude terminou sem responder no PR #${PR_NUM}."
+            exit 1
+          fi
