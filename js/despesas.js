@@ -32,6 +32,100 @@
     return out;
   };
 
+  // extrato unificado dia a dia (estilo Itaú BR): todas as movimentações de conta corrente + compras/estornos de cartão
+  const exFormaDe = (r) => {
+    const t = String(r.tipo || '');
+    if (t === 'Fatura cartão') return 'FATURA';
+    if (t === 'Resgate investimento') return 'RESGATE';
+    if (t === 'Aporte investimento' || t === 'Aplicação') return 'APORTE';
+    if (t === 'Transferência') return 'TRANSF';
+    const f = String(r.forma || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (f === 'PIX') return 'PIX';
+    if (f === 'BOLETO') return 'BOLETO';
+    if (f === 'DEBITO' || f === 'SAQUE') return 'DEBITO';
+    if (f === 'PROVENTO') return 'PROVENTO';
+    if (f === 'RESGATE') return 'RESGATE';
+    if (f === 'TED' || f === 'DOC' || f === 'CREDITO') return 'CREDITO';
+    return 'OUTROS';
+  };
+
+  window.vrExtratoRows = function (fluxo, cartao) {
+    const out = [];
+    let seq = 1;
+    (fluxo || []).forEach((r) => {
+      const iso = dIso(r.data);
+      const grupo = r.tipo === 'Despesa' ? 'despesa' : r.tipo === 'Receita' ? 'entrada' : 'financeiro';
+      const hb = horaBR(r.hora || null);
+      const forn = r.forn || normDesc(r.descricao);
+      out.push({
+        id: 'f-' + (seq++),
+        mes: r.mes || iso.slice(0, 7),
+        data: r.data,
+        iso,
+        hora: r.hora || null,
+        hm: hb ? hb.hm : '',
+        quem: window.vrDono(r.conta),
+        meio: r.conta || 'Conta corrente',
+        exForma: exFormaDe(r),
+        grupo,
+        tipo: r.tipo || (r.valor < 0 ? 'Saída' : 'Entrada'),
+        cat: r.categoria || (grupo === 'entrada' ? 'Outras receitas' : 'Outros'),
+        itemExp: r.item || '',
+        forn,
+        desc: r.descricao || '',
+        parcela: '',
+        valor: Number(r.valor) || 0,
+        editavel: grupo === 'despesa'
+      });
+    });
+    (cartao || []).forEach((r) => {
+      const iso = dIso(r.data);
+      const h = horaCartao(r.hora);
+      const hb = horaBR(h);
+      const v = Number(r.valor) || 0;
+      const forn = r.forn || normDesc(r.descricao);
+      out.push({
+        id: 'c-' + (seq++),
+        mes: iso.slice(0, 7),
+        data: r.data,
+        iso,
+        hora: h,
+        hm: hb ? hb.hm : '',
+        quem: window.vrDono(r.cartao),
+        meio: 'Cartão ' + (r.cartao || ''),
+        exForma: 'CARTAO',
+        grupo: 'despesa',
+        tipo: v < 0 ? 'Estorno cartão' : 'Compra cartão',
+        cat: r.categoria || 'Sem categoria',
+        itemExp: r.item || '',
+        forn,
+        desc: r.descricao || '',
+        parcela: r.parcela || '',
+        valor: -v,
+        editavel: true
+      });
+    });
+    out.sort((a, b) => (b.iso + ' ' + (b.hm || '00:00')).localeCompare(a.iso + ' ' + (a.hm || '00:00')) || (a.id < b.id ? 1 : -1));
+    return out;
+  };
+
+  dash.calc('extrato', { inputs: ['fluxo', 'cartao'], fn: (fluxo, cartao) => {
+    const p = dash.params();
+    const sel = p.mes || window.vrMesAtual();
+    const per = p.periodo || 'mes';
+    const jan = window.vrMeses(sel, per);
+    const carts = window.vrCarts();
+    const ok = (q) => carts.some((c) => (c === 'Casal' ? q !== 'Beatriz' : q === c));
+    const todas = window.vrExtratoRows(fluxo, cartao);
+    const rows = todas.filter((r) => ok(r.quem) && jan.includes(r.mes));
+    const todasCats = [...new Set(todas.filter((r) => r.grupo === 'despesa').map((r) => r.cat))].filter((c) => c && c !== 'Estorno').sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const itensPorCat = {};
+    todas.forEach((r) => { if (r.itemExp) (itensPorCat[r.cat] = itensPorCat[r.cat] || new Set()).add(r.itemExp); });
+    Object.keys(itensPorCat).forEach((k) => { itensPorCat[k] = [...itensPorCat[k]].sort((a, b) => a.localeCompare(b, 'pt-BR')); });
+    const ultIso = rows.length ? rows[0].iso : '';
+    return [{ sel, per, jan, carts, rows, todasCats, itensPorCat, ultIso }];
+  }});
+
   // custo de vida por mês (visão "competência"). Antes de as compras do cartão estarem completas (menos de 20 no mês),
   // a soma das compras ficaria pela metade: nesses meses usa conta + fatura paga.
   window.vrCusto = function (fluxo, desp, ok) {
@@ -322,6 +416,328 @@
       el.append(g);
       el.append(E('div', 'mk-foot', 'Semana típica: soma de todas as segundas, terças etc. dos meses do período escolhido (' + r.jan.map(mesTxt).join(', ') + '), ignorando o dia do mês. Clique num horário para ver as transações.'));
     }
+  });
+
+  // ---------- Extrato dia a dia (estilo Itaú BR) abaixo de "Quando vocês gastam" ----------
+  const EX_TIPOS = [
+    { id: 'TODOS', lbl: 'Tudo' },
+    { id: 'DESPESAS', lbl: 'Só despesas' },
+    { id: 'PIX', lbl: 'PIX' },
+    { id: 'CARTAO', lbl: 'Cartão' },
+    { id: 'BOLETO', lbl: 'Boleto' },
+    { id: 'DEBITO', lbl: 'Débito / Saque' },
+    { id: 'ENTRADA', lbl: 'Entradas / Proventos' },
+    { id: 'FIN', lbl: 'Resgates / Faturas / Aportes' }
+  ];
+  const EX_FORMA_LBL = { PIX: 'PIX', CARTAO: 'Cartão', BOLETO: 'Boleto', DEBITO: 'Débito', PROVENTO: 'Provento', CREDITO: 'Crédito', RESGATE: 'Resgate', FATURA: 'Fatura', APORTE: 'Aporte', TRANSF: 'Transf.', OUTROS: 'Outros' };
+  const n2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtBRL2 = (v, sign) => {
+    const s = v < -0.005 ? '−' : (v > 0.005 && sign ? '+' : '');
+    return s + 'R$ ' + n2.format(Math.abs(v));
+  };
+  const exState = { tipo: 'TODOS', subPer: 'all', dir: 'all', busca: '', mostrarFin: true, openId: null, collapsedDays: new Set(), showAllDays: false, mounted: false };
+
+  const exFilterRows = (r) => {
+    const q = exState.busca.trim().toLowerCase();
+    let minIso = '';
+    if (exState.subPer !== 'all' && r.ultIso) {
+      const dias = Number(exState.subPer);
+      const [y, m, d] = r.ultIso.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d - (dias - 1)));
+      minIso = dt.toISOString().slice(0, 10);
+    }
+    return r.rows.filter((tx) => {
+      if (!exState.mostrarFin && tx.grupo === 'financeiro') return false;
+      if (exState.tipo === 'DESPESAS' && tx.grupo !== 'despesa') return false;
+      if (exState.tipo === 'PIX' && tx.exForma !== 'PIX') return false;
+      if (exState.tipo === 'CARTAO' && tx.exForma !== 'CARTAO') return false;
+      if (exState.tipo === 'BOLETO' && tx.exForma !== 'BOLETO') return false;
+      if (exState.tipo === 'DEBITO' && tx.exForma !== 'DEBITO') return false;
+      if (exState.tipo === 'ENTRADA' && tx.grupo !== 'entrada') return false;
+      if (exState.tipo === 'FIN' && tx.grupo !== 'financeiro') return false;
+      if (exState.dir === 'out' && tx.valor >= 0) return false;
+      if (exState.dir === 'in' && tx.valor <= 0) return false;
+      if (minIso && tx.iso < minIso) return false;
+      if (q) {
+        const hay = (tx.desc + ' ' + tx.forn + ' ' + tx.cat + ' ' + tx.meio + ' ' + tx.quem + ' ' + tx.exForma + ' ' + tx.tipo + ' ' + Math.abs(tx.valor)).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  };
+
+  dash.draw('dpExtrato', (el) => {
+    const d = dash.data('extrato');
+    if (d.status !== 'ok' || !d.data || !d.data[0]) { estado(el, d); exState.mounted = false; return; }
+    const r = d.data[0];
+
+    // monta estrutura fixa uma vez para não perder foco da busca ao digitar
+    if (!exState.mounted || !el.querySelector('#ex-lista')) {
+      exState.mounted = true;
+      el.replaceChildren();
+
+      const head = E('div', 'ex-head');
+      const top = E('div', 'ex-head-top');
+      const tl = E('div');
+      const trw = E('div', 'ex-title-row');
+      trw.append(E('span', 'ex-logo', 'Itaú'), E('h3', 'ex-title', 'Extrato dia a dia'), (() => { const s = E('span', 'ex-cnt'); s.id = 'ex-cnt'; return s; })());
+      const sub = E('div', 'mk-sub', 'Todas as movimentações da conta e dos cartões em ordem cronológica (PIX, cartão, boleto, débito, saques/resgates, faturas, aportes e proventos). Clique em qualquer lançamento para ver detalhes ou recategorizar.');
+      sub.style.marginTop = '4px';
+      tl.append(trw, sub);
+
+      const trActs = E('div', 'gr-pills-sm');
+      const bTog = E('button', 'mk-pill', 'Recolher dias'); bTog.type = 'button'; bTog.id = 'ex-btn-tog';
+      const bCsv = E('button', 'mk-pill', '↓ Exportar CSV'); bCsv.type = 'button'; bCsv.id = 'ex-btn-csv';
+      trActs.append(bTog, bCsv);
+      top.append(tl, trActs);
+
+      const kpis = E('div', 'ex-kpis'); kpis.id = 'ex-kpis';
+      head.append(top, kpis);
+
+      const bar = E('div', 'ex-bar');
+      const r1 = E('div', 'ex-bar-row');
+      const inp = E('input', 'ex-search'); inp.type = 'search'; inp.id = 'ex-busca'; inp.placeholder = 'Buscar descrição, fornecedor, categoria, cartão ou valor…';
+      const selPer = E('select', 'dash-select'); selPer.id = 'ex-subper';
+      [['all', 'Todo o período selecionado'], ['2', 'Últimos 2 dias'], ['7', 'Últimos 7 dias'], ['15', 'Últimos 15 dias'], ['30', 'Últimos 30 dias']].forEach(([v, l]) => selPer.append(new Option(l, v)));
+      const selDir = E('select', 'dash-select'); selDir.id = 'ex-dir';
+      [['all', 'Entradas e saídas'], ['out', 'Só saídas (−)'], ['in', 'Só entradas (+)']].forEach(([v, l]) => selDir.append(new Option(l, v)));
+      r1.append(inp, selPer, selDir);
+
+      const r2 = E('div', 'ex-bar-row');
+      r2.append(E('span', 'dp-lb', 'Tipo'));
+      const pills = E('div', 'ex-pills'); pills.id = 'ex-pills';
+      r2.append(pills);
+
+      const r3 = E('div', 'ex-chk-row');
+      const lbl = E('label', 'ex-chk');
+      const chk = E('input'); chk.type = 'checkbox'; chk.id = 'ex-chk-fin'; chk.checked = exState.mostrarFin;
+      lbl.append(chk, E('span', '', 'Mostrar também Faturas pagas, Resgates e Aportes (com selo informativo para não duplicar com as compras do cartão)'));
+      const bLim = E('button', 'lg-link', 'Limpar filtros'); bLim.type = 'button'; bLim.id = 'ex-limpar';
+      r3.append(lbl, bLim);
+
+      bar.append(r1, r2, r3);
+
+      const lista = E('div'); lista.id = 'ex-lista';
+      const foot = E('div', 'ex-foot'); foot.id = 'ex-foot';
+
+      el.append(head, bar, lista, foot);
+
+      const rerender = () => dash.redesenhar();
+      inp.addEventListener('input', (e) => { exState.busca = e.target.value; exState.showAllDays = false; rerender(); });
+      selPer.addEventListener('change', (e) => { exState.subPer = e.target.value; exState.showAllDays = false; rerender(); });
+      selDir.addEventListener('change', (e) => { exState.dir = e.target.value; exState.showAllDays = false; rerender(); });
+      chk.addEventListener('change', (e) => { exState.mostrarFin = e.target.checked; rerender(); });
+      bLim.addEventListener('click', () => {
+        exState.tipo = 'TODOS'; exState.subPer = 'all'; exState.dir = 'all'; exState.busca = ''; exState.mostrarFin = true; exState.openId = null; exState.showAllDays = false;
+        inp.value = ''; selPer.value = 'all'; selDir.value = 'all'; chk.checked = true;
+        rerender();
+      });
+      bTog.addEventListener('click', () => {
+        const cur = dash.data('extrato'); if (cur.status !== 'ok' || !cur.data || !cur.data[0]) return;
+        const ds = [...new Set(exFilterRows(cur.data[0]).map((x) => x.iso))];
+        const allCol = ds.length > 0 && ds.every((x) => exState.collapsedDays.has(x));
+        if (allCol) exState.collapsedDays.clear(); else ds.forEach((x) => exState.collapsedDays.add(x));
+        rerender();
+      });
+      bCsv.addEventListener('click', () => {
+        const cur = dash.data('extrato'); if (cur.status !== 'ok' || !cur.data || !cur.data[0]) return;
+        const xs = exFilterRows(cur.data[0]);
+        const escCsv = (s) => '"' + String(s || '').replace(/"/g, '""') + '"';
+        const header = 'Data;Hora;Titular;Conta_Cartao;Forma;Tipo;Categoria;Fornecedor;Descricao;Valor\n';
+        const body = xs.map((x) => [x.data, x.hm, x.quem, x.meio, EX_FORMA_LBL[x.exForma] || x.exForma, x.tipo, x.cat, x.forn, x.desc, x.valor.toFixed(2).replace('.', ',')].map(escCsv).join(';')).join('\n');
+        const blob = new Blob(['\uFEFF' + header + body], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'extrato-itau-' + cur.data[0].sel + '.csv'; a.click();
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    // sincroniza controles e pílulas
+    const pBox = el.querySelector('#ex-pills');
+    pBox.replaceChildren(...EX_TIPOS.map((t) => {
+      const b = E('button', 'ex-pill' + (exState.tipo === t.id ? ' on' : ''), t.lbl);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        exState.tipo = t.id; exState.showAllDays = false;
+        if (t.id === 'FIN') { exState.mostrarFin = true; const ck = el.querySelector('#ex-chk-fin'); if (ck) ck.checked = true; }
+        dash.redesenhar();
+      });
+      return b;
+    }));
+
+    const rows = exFilterRows(r);
+    const despRows = rows.filter((x) => x.grupo === 'despesa');
+    const entRows = rows.filter((x) => x.grupo === 'entrada');
+    const finRows = rows.filter((x) => x.grupo === 'financeiro');
+    const sumDesp = despRows.reduce((s, x) => s + x.valor, 0);
+    const sumEnt = entRows.reduce((s, x) => s + x.valor, 0);
+    const sumFin = finRows.reduce((s, x) => s + x.valor, 0);
+    const liq = sumEnt + sumDesp;
+
+    el.querySelector('#ex-cnt').textContent = n0.format(rows.length) + (rows.length === 1 ? ' lançamento' : ' lançamentos');
+
+    const mkK = (l, v, s, cls) => {
+      const c = E('div', 'ex-kpi');
+      c.append(E('div', 'ex-kpi-l', l), E('div', 'ex-kpi-v' + (cls ? ' ' + cls : ''), v), E('div', 'ex-kpi-s', s));
+      return c;
+    };
+    const nPix = despRows.filter((x) => x.exForma === 'PIX').length;
+    const nCrt = despRows.filter((x) => x.exForma === 'CARTAO').length;
+    const nOut = despRows.length - nPix - nCrt;
+    el.querySelector('#ex-kpis').replaceChildren(
+      mkK('Despesas (PIX + Cartão + Bol. + Déb.)', fmtBRL2(sumDesp), despRows.length + ' saídas (' + nPix + ' PIX · ' + nCrt + ' cartão · ' + nOut + ' bol/déb)', sumDesp < 0 ? 'mk-bad' : ''),
+      mkK('Entradas & Proventos', fmtBRL2(sumEnt, true), entRows.length + (entRows.length === 1 ? ' entrada' : ' entradas') + ' (PIX / proventos / receitas)', sumEnt > 0 ? 'mk-ok' : ''),
+      mkK('Mov. financeiras (Resg./Fat./Aporte)', fmtBRL2(sumFin, true), finRows.length + ' mov. · não duplicam nas despesas', ''),
+      mkK('Saldo líquido (Entradas − Despesas)', fmtBRL2(liq, true), liq >= 0 ? 'Entradas acima das despesas no filtro' : 'Saídas acima das entradas no filtro', liq >= 0 ? 'mk-ok' : 'mk-bad')
+    );
+
+    const byDay = new Map();
+    rows.forEach((x) => { if (!byDay.has(x.iso)) byDay.set(x.iso, []); byDay.get(x.iso).push(x); });
+    const allDays = [...byDay.keys()].sort((a, b) => b.localeCompare(a));
+    const allCol = allDays.length > 0 && allDays.every((x) => exState.collapsedDays.has(x));
+    el.querySelector('#ex-btn-tog').textContent = allCol ? 'Expandir dias' : 'Recolher dias';
+
+    const listaEl = el.querySelector('#ex-lista');
+    listaEl.replaceChildren();
+    if (!allDays.length) {
+      const v = E('div', 'mk-sub', 'Nenhuma movimentação encontrada neste período com esses filtros.');
+      v.style.padding = '22px 16px'; v.style.textAlign = 'center';
+      listaEl.append(v);
+    } else {
+      const LIMITE_DIAS = 35;
+      const showDays = exState.showAllDays ? allDays : allDays.slice(0, LIMITE_DIAS);
+      showDays.forEach((day) => {
+        const list = byDay.get(day);
+        const [yy, mm, dd] = day.split('-').map(Number);
+        const wd = DIAS_LONGO[new Date(yy, mm - 1, dd).getDay()];
+        const dtShort = String(dd).padStart(2, '0') + '/' + String(mm).padStart(2, '0');
+        const dtFull = String(dd).padStart(2, '0') + ' de ' + mesLongo(day.slice(0, 7)) + ' de ' + yy;
+        const collapsed = exState.collapsedDays.has(day);
+        const dDesp = list.filter((x) => x.grupo === 'despesa').reduce((s, x) => s + x.valor, 0);
+        const dEnt = list.filter((x) => x.grupo === 'entrada').reduce((s, x) => s + x.valor, 0);
+        const dNet = dEnt + dDesp;
+
+        const sec = E('div', 'ex-day');
+        const hdr = E('button', 'ex-day-h'); hdr.type = 'button';
+        const hl = E('div', 'ex-day-l');
+        hl.append(E('span', 'dp-seta', collapsed ? '▸' : '▾'), E('span', 'ex-day-dt', dtShort), E('span', 'ex-day-w', wd + ', ' + dtFull), E('span', 'mk-mute', '· ' + list.length + ' mov.'));
+        const hr = E('div', 'ex-day-r');
+        if (dDesp < -0.005) hr.append(E('span', 'mk-bad', 'Saídas ' + fmtBRL2(dDesp)));
+        if (dEnt > 0.005) hr.append(E('span', 'mk-ok', 'Entradas ' + fmtBRL2(dEnt, true)));
+        hr.append(E('span', 'ex-day-net ' + (dNet > 0.005 ? 'mk-ok' : ''), 'Dia: ' + fmtBRL2(dNet, true)));
+        hdr.append(hl, hr);
+        hdr.addEventListener('click', () => { collapsed ? exState.collapsedDays.delete(day) : exState.collapsedDays.add(day); dash.redesenhar(); });
+        sec.append(hdr);
+
+        if (!collapsed) {
+          list.forEach((tx) => {
+            const isOpen = exState.openId === tx.id;
+            const isFin = tx.grupo === 'financeiro';
+            const valCls = isFin ? 'mk-mute' : (tx.valor < 0 ? 'mk-bad' : 'mk-ok');
+            const rw = E('div', 'ex-row-wrap' + (isOpen ? ' open' : ''));
+            const row = E('div', 'ex-row');
+
+            const rl = E('div', 'ex-row-l');
+            const hmCol = E('div', 'ex-hm-col');
+            hmCol.append(E('span', 'ex-hm', tx.hm || '—'), E('span', 'ex-tag ex-t-' + tx.exForma, EX_FORMA_LBL[tx.exForma] || tx.exForma));
+
+            const info = E('div', 'ex-info');
+            const fr = E('div', 'ex-forn-row');
+            fr.append(E('span', 'ex-forn', tx.forn));
+            if (tx.parcela) fr.append(E('span', 'ex-chip', 'Parc. ' + tx.parcela));
+            if (isFin) fr.append(E('span', 'ex-chip', 'não soma em despesas'));
+
+            const mt = E('div', 'ex-meta');
+            mt.append(
+              E('span', 'ex-meta-q', tx.quem === 'Beatriz' ? 'Mãe' : tx.quem),
+              E('span', '', '·'), E('span', '', tx.meio),
+              E('span', '', '·'), E('span', 'ex-chip', tx.cat)
+            );
+            if (tx.desc) { mt.append(E('span', '', '·'), E('span', 'ex-meta-d', tx.desc)); }
+            info.append(fr, mt);
+            rl.append(hmCol, info);
+
+            const rv = E('div', 'ex-val-col');
+            rv.append(E('div', 'ex-val ' + valCls, fmtBRL2(tx.valor, true)), E('div', 'ex-tipo', tx.tipo));
+
+            row.append(rl, rv);
+            row.addEventListener('click', () => { exState.openId = isOpen ? null : tx.id; dash.redesenhar(); });
+            rw.append(row);
+
+            if (isOpen) {
+              const det = E('div', 'ex-det');
+              const card = E('div', 'ex-det-card');
+              const dg = E('div', 'ex-det-grid');
+              const c1 = E('div'); c1.append(E('div', 'mk-mute', 'Descrição no banco'), E('div', 'ex-det-code', tx.desc || '—'));
+              const c2 = E('div'); c2.append(E('div', 'mk-mute', 'Conta / Cartão'), E('div', '', tx.meio + ' (' + (tx.quem === 'Beatriz' ? 'Beatriz / Mãe' : tx.quem) + ')'));
+              const c3 = E('div'); c3.append(E('div', 'mk-mute', 'Data e hora (Brasília)'), E('div', '', tx.data + (tx.hm ? ' às ' + tx.hm : ' (sem horário — agendado/automático)')));
+              dg.append(c1, c2, c3);
+              card.append(dg);
+
+              if (tx.editavel) {
+                const ed = E('div', 'ex-det-ed');
+                const lc = E('label', 'dp-edl', 'Categoria ');
+                const selC = E('select', 'dash-select');
+                r.todasCats.forEach((c) => selC.append(new Option(c, c)));
+                if (!r.todasCats.includes(tx.cat)) selC.append(new Option(tx.cat, tx.cat));
+                selC.append(new Option('+ nova categoria…', '__nova'));
+                selC.value = tx.cat;
+                const inpC = E('input', 'dp-edin'); inpC.placeholder = 'Nome da categoria'; inpC.maxLength = 40; inpC.hidden = true;
+                lc.append(selC, inpC);
+
+                const li = E('label', 'dp-edl', 'Subgrupo ');
+                const selI = E('select', 'dash-select');
+                const inpI = E('input', 'dp-edin'); inpI.placeholder = 'Nome do subgrupo'; inpI.maxLength = 40; inpI.hidden = true;
+                const encher = (cat, val) => {
+                  selI.replaceChildren(new Option('(nenhum)', ''));
+                  (r.itensPorCat[cat] || []).forEach((x) => selI.append(new Option(x, x)));
+                  selI.append(new Option('+ novo subgrupo…', '__novo'));
+                  selI.value = [...selI.options].some((o) => o.value === val) ? val : '';
+                  inpI.hidden = true;
+                };
+                encher(tx.cat, tx.itemExp || '');
+                li.append(selI, inpI);
+                selC.addEventListener('change', () => { inpC.hidden = selC.value !== '__nova'; if (!inpC.hidden) inpC.focus(); encher(selC.value, selI.value); });
+                selI.addEventListener('change', () => { inpI.hidden = selI.value !== '__novo'; if (!inpI.hidden) inpI.focus(); });
+                [selC, selI, inpC, inpI].forEach((x) => x.addEventListener('click', (e) => e.stopPropagation()));
+
+                const bSave = E('button', 'mk-pill on', salvando ? 'Salvando…' : '✎ Salvar categoria'); bSave.type = 'button'; bSave.disabled = salvando;
+                const msg = E('span', 'dp-edmsg', erroEd);
+                bSave.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  const cat = selC.value === '__nova' ? inpC.value.trim() : selC.value;
+                  const item = selI.value === '__novo' ? inpI.value.trim() : selI.value;
+                  if (!cat) { msg.textContent = 'Escreva o nome da categoria.'; return; }
+                  if (selI.value === '__novo' && !item) { msg.textContent = 'Escreva o nome do subgrupo.'; return; }
+                  salvarCat([tx.forn], cat, item);
+                });
+                ed.append(lc, li, bSave, msg);
+                card.append(ed);
+              }
+              det.append(card);
+              rw.append(det);
+            }
+            sec.append(rw);
+          });
+        }
+        listaEl.append(sec);
+      });
+
+      if (!exState.showAllDays && allDays.length > LIMITE_DIAS) {
+        const mr = E('div', 'ex-more');
+        const bm = E('button', 'mk-pill', 'Mostrar todos os ' + allDays.length + ' dias (' + (allDays.length - LIMITE_DIAS) + ' restantes)');
+        bm.type = 'button';
+        bm.addEventListener('click', () => { exState.showAllDays = true; dash.redesenhar(); });
+        mr.append(bm);
+        listaEl.append(mr);
+      }
+    }
+
+    const perTxt = r.jan.length === 1 ? mesLongo(r.sel) + '/' + r.sel.slice(0, 4) : mesTxt(r.jan[0]) + ' a ' + mesTxt(r.jan[r.jan.length - 1]);
+    el.querySelector('#ex-foot').replaceChildren(
+      E('span', '', 'Período: ' + perTxt + ' · Segue os filtros de Mês, Período e Quem do topo. Compras no cartão pela data da compra; faturas/resgates com selo neutro.'),
+      E('span', '', r.ultIso ? 'Último lançamento: ' + r.ultIso.slice(8, 10) + '/' + r.ultIso.slice(5, 7) + '/' + r.ultIso.slice(0, 4) : '')
+    );
   });
 
   // controles

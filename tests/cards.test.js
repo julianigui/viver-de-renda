@@ -304,5 +304,48 @@ const h11 = win.vrDespRows(
 ).map((r) => r.hora && new Date(r.hora).toISOString());
 confere('hora: Pix 13:35 UTC fica 10:35 e cartão 08:15 continua 08:15 em Brasília', h11[0] === '2026-12-10T13:35:00.000Z' && h11[1] === '2026-12-10T11:15:00.000Z' && h11[2] === null, JSON.stringify(h11));
 
+// 12. extrato dia a dia (estilo Itaú BR): une conta (PIX, boleto, débito, resgate, fatura, provento) + cartão (compras negativas e estorno positivo) com fuso correto
+dash.carregar({
+  resumo: [], inflacao: dados.inflacao, orcamento: dados.orcamento, posicoes: [], lancamentos: [], dividendos: [],
+  fluxo: [
+    FX('10/12/2026', -500, 'PIX', 'Casa', 'Itaú CC', '2026-12-10T15:00:00Z'),
+    FX('10/12/2026', 3000, 'RESGATE', 'Resgate PWIQ', 'Itaú CC'),
+    Object.assign(FX('09/12/2026', -10000, 'DÉBITO', 'Fatura', 'Itaú CC'), { tipo: 'Fatura cartão' }),
+    Object.assign(FX('09/12/2026', 4000, 'PROVENTO', 'Proventos FII', 'Itaú CC'), { tipo: 'Receita' }),
+    Object.assign(FX('08/12/2026', -2500, 'BOLETO', 'Casa', 'Itaú CC'), { tipo: 'Despesa' })
+  ],
+  cartao: [
+    CX('10/12/2026', 200, 'Supermercado', '9104', '2026-12-10T18:30:00Z'),
+    CX('09/12/2026', -50, 'Estorno', '9104')
+  ]
+});
+// corrige tipo do resgate para Resgate investimento
+dash.data('extrato');
+const exRows = win.vrExtratoRows(
+  [
+    FX('10/12/2026', -500, 'PIX', 'Casa', 'Itaú CC', '2026-12-10T15:00:00Z'),
+    Object.assign(FX('10/12/2026', 3000, 'RESGATE', 'Resgate PWIQ', 'Itaú CC'), { tipo: 'Resgate investimento' }),
+    Object.assign(FX('09/12/2026', -10000, 'DÉBITO', 'Fatura', 'Itaú CC'), { tipo: 'Fatura cartão' }),
+    Object.assign(FX('09/12/2026', 4000, 'PROVENTO', 'Proventos FII', 'Itaú CC'), { tipo: 'Receita' }),
+    FX('08/12/2026', -2500, 'BOLETO', 'Casa', 'Itaú CC')
+  ],
+  [
+    CX('10/12/2026', 200, 'Supermercado', '9104', '2026-12-10T18:30:00Z'),
+    CX('09/12/2026', -50, 'Estorno', '9104')
+  ]
+);
+const exCrt = exRows.find((x) => x.exForma === 'CARTAO' && x.valor < 0);
+const exEst = exRows.find((x) => x.exForma === 'CARTAO' && x.valor > 0);
+const exPix = exRows.find((x) => x.exForma === 'PIX');
+const exFat = exRows.find((x) => x.exForma === 'FATURA');
+const exRes = exRows.find((x) => x.exForma === 'RESGATE');
+confere('extrato une 7 movimentações ordenadas do mais recente para o mais antigo', exRows.length === 7 && exRows[0].iso === '2026-12-10' && exRows[6].iso === '2026-12-08', JSON.stringify(exRows.map((x) => x.iso + ' ' + x.exForma)));
+confere('extrato: cartão sai negativo (−200, 18:30 BRT), estorno positivo (+50) e PIX 15:00Z = 12:00 BRT',
+  exCrt && perto(exCrt.valor, -200) && exCrt.hm === '18:30' && exEst && perto(exEst.valor, 50) && exPix && exPix.hm === '12:00',
+  JSON.stringify({ crt: exCrt, est: exEst, pix: exPix }));
+confere('extrato separa fatura e resgate no grupo financeiro (não duplicam em despesas)',
+  exFat && exFat.grupo === 'financeiro' && exRes && exRes.grupo === 'financeiro' && exCrt.grupo === 'despesa',
+  JSON.stringify({ fat: exFat && exFat.grupo, res: exRes && exRes.grupo }));
+
 if (falhas) { log(falhas + ' teste(s) falharam'); if (isNode) process.exit(1); else throw new Error('falhou'); }
 log('todos os testes passaram');
