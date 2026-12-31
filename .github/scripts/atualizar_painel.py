@@ -20,6 +20,8 @@ VERDICT_RE = re.compile(
 SUMMARY_RE = re.compile(r"\*\*Resumo(?:\s*\([^)]*\))?:\*\*\s*(.+)", re.IGNORECASE)
 MAX_TROCAS = 10  # 5 rodadas completas (ida e volta)
 BRT = timezone(timedelta(hours=-3))
+# Contas de robô que o Claude usa no GitHub Actions. Pessoas não conseguem criar login com "[bot]".
+BOTS_CLAUDE = {"claude[bot]", "github-actions[bot]"}
 
 
 def api_request(method: str, path: str, token: str, payload: dict | list | None = None):
@@ -77,39 +79,61 @@ def extrair_resumo(body: str) -> str:
     return resumo[:117] + "..." if len(resumo) > 120 else resumo
 
 
-def detectar_autor_pr(pr: dict, labels: set[str]) -> str | None:
+def agentes_permitidos(user: dict | None, repo: str) -> set[str]:
+    """Em nome de quais agentes esta conta pode falar.
+
+    O dono do repositório publica pelos dois agentes; os robôs do Actions, só pelo Claude.
+    Qualquer outra conta não fala por nenhum (em repositório público, todos podem comentar).
+    """
+    login = ((user or {}).get("login") or "").lower()
+    if login and login == repo.split("/")[0].lower():
+        return {"CLAUDE", "ANTIGRAVITY"}
+    if login in BOTS_CLAUDE:
+        return {"CLAUDE"}
+    return set()
+
+
+def detectar_autor_pr(pr: dict, labels: set[str], repo: str) -> str | None:
     if "autor:claude" in labels:
         return "CLAUDE"
     if "autor:antigravity" in labels:
         return "ANTIGRAVITY"
+    # A autoria já conta como aprovação do agente: texto, branch e labels de PR alheio não valem.
+    if not agentes_permitidos(pr.get("user"), repo):
+        return None
     branch = pr.get("head", {}).get("ref", "")
     body = pr.get("body") or ""
-    login = (pr.get("user", {}).get("login") or "").lower()
-    if branch.startswith("agente/") or "<!-- AUTOR:CLAUDE -->" in body or "claude" in login:
+    login = ((pr.get("user") or {}).get("login") or "").lower()
+    if branch.startswith("agente/") or "<!-- AUTOR:CLAUDE -->" in body or login == "claude[bot]":
         return "CLAUDE"
     if "<!-- AUTOR:ANTIGRAVITY -->" in body or "revisao:claude" in labels:
         return "ANTIGRAVITY"
     return None
 
 
-def parse_mensagens(comments: list[dict]) -> list[dict]:
+def parse_mensagens(comments: list[dict], repo: str) -> list[dict]:
     mensagens = []
     for c in comments:
         body = c.get("body") or ""
         if PAINEL_MARKER in body:
             continue
-        user_login = (c.get("user", {}).get("login") or "").lower()
+        permitidos = agentes_permitidos(c.get("user"), repo)
+        if not permitidos:
+            continue
+        user_login = ((c.get("user") or {}).get("login") or "").lower()
         m = VERDICT_RE.search(body)
         if m:
             agente = m.group(1).upper()
             veredito = m.group(2).upper()
-        elif "claude" in user_login or body.lstrip().startswith("### 🟠 Claude"):
+        elif user_login == "claude[bot]" or body.lstrip().startswith("### 🟠 Claude"):
             agente = "CLAUDE"
             veredito = "COMENTARIO"
         elif body.lstrip().startswith("### 🔵 Antigravity"):
             agente = "ANTIGRAVITY"
             veredito = "COMENTARIO"
         else:
+            continue
+        if agente not in permitidos:
             continue
         mensagens.append(
             {
@@ -342,8 +366,8 @@ def sincronizar_pr(
     pr = api_request("GET", f"/repos/{repo}/pulls/{pr_number}", token)
     comments = api_request("GET", f"/repos/{repo}/issues/{pr_number}/comments?per_page=100", token)
     labels_atuais = {lbl["name"] for lbl in pr.get("labels", [])}
-    autor = detectar_autor_pr(pr, labels_atuais)
-    mensagens = parse_mensagens(comments)
+    autor = detectar_autor_pr(pr, labels_atuais, repo)
+    mensagens = parse_mensagens(comments, repo)
 
     novas_labels, meta = calcular_estado_labels(autor, labels_atuais, mensagens, event_name, event_action)
     if pr.get("state") == "open" and novas_labels != labels_atuais:
@@ -487,8 +511,8 @@ def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> 
             num = pr["number"]
             comments = api_request("GET", f"/repos/{repo}/issues/{num}/comments?per_page=100", token)
             labels = {lbl["name"] for lbl in pr.get("labels", [])}
-            autor = detectar_autor_pr(pr, labels)
-            msgs = parse_mensagens(comments)
+            autor = detectar_autor_pr(pr, labels, repo)
+            msgs = parse_mensagens(comments, repo)
             _, meta = calcular_estado_labels(autor, labels, msgs, "sync", "view")
 
             if meta["precisa_humano"]:
