@@ -101,11 +101,15 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Instalar SDK do Gemini (para o teste com servidor local)
+        if: steps.check.outputs.enabled == 'true'
+        run: pip install --quiet "google-genai>=3.8.0"
+
       - name: Rodar os testes do PR
         id: rodar
         if: steps.check.outputs.enabled == 'true'
         env:
-          TEST_CMD: 'python3 -m py_compile .github/scripts/*.py && for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js'
+          TEST_CMD: 'python3 -m py_compile .github/scripts/*.py && python3 -I .github/scripts/test_revisar_com_gemini.py && for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js'
         run: |
           rc=0
           env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
@@ -130,7 +134,7 @@ jobs:
   gemini-revisao:
     needs: testes-sem-chaves
     if: ${{ !cancelled() && needs.testes-sem-chaves.outputs.enabled == 'true' }}
-    timeout-minutes: 10
+    timeout-minutes: 15 # cabem as tentativas, as esperas e a instalação
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -180,3 +184,11 @@ jobs:
           GEMINI_CONFIGURADO: ${{ secrets.GEMINI_API_KEY != '' }}
           AUTO_MERGE_APROVADO: ${{ vars.AUTO_MERGE_APROVADO || 'false' }}
         run: python3 .github/scripts/atualizar_painel.py
+
+      - name: Avisar no PR que a revisão não terminou
+        if: ${{ !success() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+        run: |
+          gh pr comment "$PR_NUM" -R "$GITHUB_REPOSITORY" --body "⚠️ **A revisão do Gemini não terminou** (serviço lento ou fora do ar). Nada foi aprovado nem recusado. Para tentar de novo, o dono pode comentar \`@gemini\` neste PR ou reiniciar a [execução]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
