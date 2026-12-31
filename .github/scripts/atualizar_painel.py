@@ -221,7 +221,9 @@ def calcular_estado_labels(
                 aprov_claude = autor == "CLAUDE"
             else:
                 aprov_agy = autor == "ANTIGRAVITY"
-            if ag != autor:
+            if autor is None and not (aprov_claude or aprov_agy):
+                vez = "AMBOS"
+            elif ag != autor:
                 vez = ag
             continue
         if ag == "CLAUDE":

@@ -96,6 +96,9 @@ conferir("resposta do autor não ressuscita aprovação antiga",
          not estado(do_claude, [ok, comentario], painel_gh=painel_com({"1": "A"}), sha="B")[1]["pronto"])
 conferir("aprovação do Claude também cai com commit novo",
          estado(do_agy, [fala("claude[bot]", "CLAUDE")], painel_gh=painel_com({"1": "A"}), sha="B")[1]["vez"] == "CLAUDE")
+conferir("PR sem autor definido e duas aprovações antigas: vez dos dois",
+         estado(pr("dono"), [ok, fala("dono", "CLAUDE", id=2)], painel_gh=painel_com({"1": "A", "2": "A"}), sha="B")[1]["vez"]
+         == "AMBOS")
 conferir("painel falso de estranho é ignorado", painel_com({"1": "B"}, "estranho") is None)
 msgs = painel.parse_mensagens([ok], REPO)
 commits = painel.marcar_commits(msgs, painel_com({"1": "A"}), "B", "2026-01-01T13:00:00Z")
