@@ -22,6 +22,9 @@ MAX_TROCAS = 10  # 5 rodadas completas (ida e volta)
 BRT = timezone(timedelta(hours=-3))
 # Contas de robô que o Claude usa no GitHub Actions. Pessoas não conseguem criar login com "[bot]".
 BOTS_CLAUDE = {"claude[bot]", "github-actions[bot]"}
+BOT_PAINEL = "github-actions[bot]"
+# Guardado no comentário do painel: em qual commit cada fala foi feita ({id da fala: sha}).
+COMMITS_RE = re.compile(r"<!-- FALAS-COMMITS:(\{.*?\}) -->")
 
 
 def api_request(method: str, path: str, token: str, payload: dict | list | None = None):
@@ -148,12 +151,43 @@ def parse_mensagens(comments: list[dict], repo: str) -> list[dict]:
     return mensagens
 
 
+def achar_painel(comments: list[dict]) -> dict | None:
+    return next(
+        (
+            c
+            for c in comments
+            if PAINEL_MARKER in (c.get("body") or "")
+            and ((c.get("user") or {}).get("login") or "").lower() == BOT_PAINEL
+        ),
+        None,
+    )
+
+
+def marcar_commits(mensagens: list[dict], painel: dict | None, head_sha: str, head_data: str) -> dict[str, str]:
+    """Liga cada fala ao commit que ela revisou e marca em msg["atual"] se ainda é o último.
+
+    Fala já registrada mantém o commit; fala nova vale para o último commit só se for posterior a ele.
+    """
+    m = COMMITS_RE.search((painel or {}).get("body") or "")
+    antes = json.loads(m.group(1)) if m else {}
+    commits = {}
+    for msg in mensagens:
+        chave = str(msg["id"])
+        if chave not in antes:
+            antes[chave] = head_sha if (msg["created_at"] or "") >= head_data else ""
+        commits[chave] = antes[chave]
+        msg["atual"] = commits[chave] == head_sha
+    return commits
+
+
+def data_do_commit(repo: str, sha: str, token: str) -> str:
+    return api_request("GET", f"/repos/{repo}/commits/{sha}", token)["commit"]["committer"]["date"]
+
+
 def calcular_estado_labels(
     autor: str | None,
     labels_atuais: set[str],
     mensagens: list[dict],
-    event_name: str,
-    event_action: str,
 ) -> tuple[set[str], dict]:
     gerenciadas = {
         "autor:claude",
@@ -182,6 +216,15 @@ def calcular_estado_labels(
     for msg in mensagens:
         ag = msg["agente"]
         v = msg["veredito"]
+        # Aprovação dada antes do último commit não vale: o revisor precisa conferir o código final
+        if v == "APROVADO" and not msg["atual"]:
+            if ag == "CLAUDE":
+                aprov_claude = autor == "CLAUDE"
+            else:
+                aprov_agy = autor == "ANTIGRAVITY"
+            if ag != autor:
+                vez = ag
+            continue
         if ag == "CLAUDE":
             if v == "APROVADO":
                 aprov_claude = True
@@ -206,19 +249,6 @@ def calcular_estado_labels(
                 vez = "CLAUDE"
             elif v == "COMENTARIO" and autor == "CLAUDE":
                 vez = "CLAUDE"
-
-    # Novo commit invalida aprovação do revisor para forçar conferência do código final
-    if event_name == "pull_request" and event_action == "synchronize":
-        if autor == "ANTIGRAVITY":
-            aprov_claude = False
-            vez = "CLAUDE"
-        elif autor == "CLAUDE":
-            aprov_agy = False
-            vez = "ANTIGRAVITY"
-        else:
-            aprov_claude = False
-            aprov_agy = False
-            vez = "AMBOS"
 
     precisa_humano = "precisa-humano" in labels_atuais or (
         len(mensagens) >= MAX_TROCAS and not (aprov_claude and aprov_agy)
@@ -273,7 +303,9 @@ def badge_veredito(veredito: str) -> str:
     }.get(veredito, veredito)
 
 
-def render_painel_pr(pr: dict, meta: dict, mensagens: list[dict], issue_painel_url: str | None) -> str:
+def render_painel_pr(
+    pr: dict, meta: dict, mensagens: list[dict], issue_painel_url: str | None, commits: dict[str, str]
+) -> str:
     estado_pr = pr.get("state", "open")
     merged = bool(pr.get("merged_at"))
 
@@ -317,6 +349,7 @@ def render_painel_pr(pr: dict, meta: dict, mensagens: list[dict], issue_painel_u
 
     linhas = [
         PAINEL_MARKER,
+        f"<!-- FALAS-COMMITS:{json.dumps(commits)} -->",
         "## 💬 Painel da Conversa — Antigravity ↔ Claude",
         "",
         f"**Status atual:** {status_geral}",
@@ -341,7 +374,8 @@ def render_painel_pr(pr: dict, meta: dict, mensagens: list[dict], issue_painel_u
         linhas.append("| :---: | --- | --- | --- | :---: | :---: |")
         for idx, msg in enumerate(mensagens, start=1):
             linhas.append(
-                f"| {idx} | {badge_agente(msg['agente'])} | {badge_veredito(msg['veredito'])} "
+                f"| {idx} | {badge_agente(msg['agente'])} | {badge_veredito(msg['veredito'])}"
+                f"{' (commit anterior)' if msg['veredito'] == 'APROVADO' and not msg['atual'] else ''} "
                 f"| {msg['resumo']} | {fmt_brt(msg['created_at'])} | [Abrir]({msg['html_url']}) |"
             )
 
@@ -358,8 +392,6 @@ def sincronizar_pr(
     repo: str,
     token: str,
     pr_number: int,
-    event_name: str,
-    event_action: str,
     issue_painel_url: str | None,
     auto_merge: bool,
 ) -> None:
@@ -368,8 +400,11 @@ def sincronizar_pr(
     labels_atuais = {lbl["name"] for lbl in pr.get("labels", [])}
     autor = detectar_autor_pr(pr, labels_atuais, repo)
     mensagens = parse_mensagens(comments, repo)
+    painel_existente = achar_painel(comments)
+    head_sha = pr["head"]["sha"]
+    commits = marcar_commits(mensagens, painel_existente, head_sha, data_do_commit(repo, head_sha, token))
 
-    novas_labels, meta = calcular_estado_labels(autor, labels_atuais, mensagens, event_name, event_action)
+    novas_labels, meta = calcular_estado_labels(autor, labels_atuais, mensagens)
     if pr.get("state") == "open" and novas_labels != labels_atuais:
         api_request(
             "PUT",
@@ -378,8 +413,7 @@ def sincronizar_pr(
             {"labels": sorted(novas_labels)},
         )
 
-    corpo_painel = render_painel_pr(pr, meta, mensagens, issue_painel_url)
-    painel_existente = next((c for c in comments if PAINEL_MARKER in (c.get("body") or "")), None)
+    corpo_painel = render_painel_pr(pr, meta, mensagens, issue_painel_url, commits)
     if painel_existente:
         if (painel_existente.get("body") or "").strip() != corpo_painel.strip():
             api_request(
@@ -513,7 +547,9 @@ def atualizar_issue_central(repo: str, token: str, claude_configurado: bool) -> 
             labels = {lbl["name"] for lbl in pr.get("labels", [])}
             autor = detectar_autor_pr(pr, labels, repo)
             msgs = parse_mensagens(comments, repo)
-            _, meta = calcular_estado_labels(autor, labels, msgs, "sync", "view")
+            sha = pr["head"]["sha"]
+            marcar_commits(msgs, achar_painel(comments), sha, data_do_commit(repo, sha, token))
+            _, meta = calcular_estado_labels(autor, labels, msgs)
 
             if meta["precisa_humano"]:
                 st = "🔴 Precisa humano"
@@ -573,8 +609,6 @@ def main() -> int:
         print("GITHUB_TOKEN e GITHUB_REPOSITORY são obrigatórios.", file=sys.stderr)
         return 1
 
-    event_name = os.environ.get("EVENT_NAME", "")
-    event_action = os.environ.get("EVENT_ACTION", "")
     pr_raw = os.environ.get("PR_NUMBER", "").strip()
     claude_ok = os.environ.get("CLAUDE_CONFIGURADO", "false").lower() == "true"
     auto_merge = os.environ.get("AUTO_MERGE_APROVADO", "false").lower() == "true"
@@ -583,7 +617,7 @@ def main() -> int:
     issue_url = issue.get("html_url") if issue else None
 
     if pr_raw.isdigit():
-        sincronizar_pr(repo, token, int(pr_raw), event_name, event_action, issue_url, auto_merge)
+        sincronizar_pr(repo, token, int(pr_raw), issue_url, auto_merge)
 
     atualizar_issue_central(repo, token, claude_ok)
     return 0

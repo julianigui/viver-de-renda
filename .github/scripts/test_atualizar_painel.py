@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Testes do painel: só o dono e os robôs do Claude contam como fala de agente (dados sintéticos)."""
+"""Testes do painel: quem pode falar e para qual commit cada aprovação vale (dados sintéticos)."""
 
 import importlib.util
 import pathlib
@@ -22,19 +22,25 @@ def conferir(nome, ok):
         falhas.append(nome)
 
 
-def fala(login, agente, veredito="APROVADO"):
-    return {"user": {"login": login}, "body": f"**Resumo:** teste\n\n<!-- VEREDITO:{agente}:{veredito} -->"}
+def fala(login, agente, veredito="APROVADO", id=1, quando="2026-01-01T12:00:00Z"):
+    return {"id": id, "created_at": quando, "user": {"login": login}, "body": f"**Resumo:** teste\n\n<!-- VEREDITO:{agente}:{veredito} -->"}
 
 
 def pr(login, body="", branch="feat/x"):
     return {"user": {"login": login}, "body": body, "head": {"ref": branch}}
 
 
-def estado(p, comentarios, labels=()):
+def estado(p, comentarios, labels=(), painel_gh=None, sha="A", data="2026-01-01T10:00:00Z"):
     labels = set(labels)
     autor = painel.detectar_autor_pr(p, labels, REPO)
     msgs = painel.parse_mensagens(comentarios, REPO)
-    return painel.calcular_estado_labels(autor, labels, msgs, "issue_comment", "created")
+    painel.marcar_commits(msgs, painel_gh, sha, data)
+    return painel.calcular_estado_labels(autor, labels, msgs)
+
+
+def painel_com(commits, login="github-actions[bot]"):
+    corpo = painel.PAINEL_MARKER + "\n<!-- FALAS-COMMITS:" + painel.json.dumps(commits) + " -->"
+    return painel.achar_painel([{"user": {"login": login}, "body": corpo}])
 
 
 MARCA = "<!-- AUTOR:CLAUDE -->"
@@ -70,6 +76,30 @@ conferir("marcador de autoria em PR de estranho não vale", estado(pr("estranho"
 conferir("branch agente/ de estranho não vale", estado(pr("estranho", branch="agente/x"), [])[1]["aprov_claude"] is False)
 labels, _ = estado(pr("estranho"), [])
 conferir("PR de estranho segue sem aprovação na 2ª passada", not estado(pr("estranho"), [], labels)[1]["aprov_agy"])
+
+# Aprovação vale só para o commit revisado
+ok = fala("dono", "ANTIGRAVITY")
+novas, meta = estado(do_claude, [ok], painel_gh=painel_com({"1": "A"}), sha="B", data="2026-01-01T13:00:00Z")
+conferir("commit novo derruba a aprovação e devolve a vez ao revisor",
+         not meta["pronto"] and meta["vez"] == "ANTIGRAVITY" and "revisao:antigravity" in novas)
+conferir("commit feito antes e enviado depois também derruba",
+         not estado(do_claude, [ok], painel_gh=painel_com({"1": "A"}), sha="B")[1]["pronto"])
+conferir("aprovação anterior ao commit, sem registro, não vale",
+         not estado(do_claude, [ok], sha="B", data="2026-01-01T13:00:00Z")[1]["pronto"])
+depois = fala("dono", "ANTIGRAVITY", id=2, quando="2026-01-01T14:00:00Z")
+conferir("nova aprovação depois do commit vale",
+         estado(do_claude, [ok, depois], painel_gh=painel_com({"1": "A"}), sha="B", data="2026-01-01T13:00:00Z")[1]["pronto"])
+comentario = fala("claude[bot]", "CLAUDE", "RESPOSTA", id=2, quando="2026-01-01T14:00:00Z")
+conferir("resposta do autor não ressuscita aprovação antiga",
+         not estado(do_claude, [ok, comentario], painel_gh=painel_com({"1": "A"}), sha="B")[1]["pronto"])
+conferir("aprovação do Claude também cai com commit novo",
+         estado(do_agy, [fala("claude[bot]", "CLAUDE")], painel_gh=painel_com({"1": "A"}), sha="B")[1]["vez"] == "CLAUDE")
+conferir("painel falso de estranho é ignorado", painel_com({"1": "B"}, "estranho") is None)
+msgs = painel.parse_mensagens([ok], REPO)
+commits = painel.marcar_commits(msgs, painel_com({"1": "A"}), "B", "2026-01-01T13:00:00Z")
+corpo = painel.render_painel_pr(do_claude, meta, [{**msgs[0], "html_url": "#"}], None, commits)
+conferir("painel guarda e relê os commits das falas",
+         painel.json.loads(painel.COMMITS_RE.search(corpo).group(1)) == {"1": "A"} and "(commit anterior)" in corpo)
 
 print("\n==> " + ("TODOS OK" if not falhas else f"{len(falhas)} FALHA(S): " + "; ".join(falhas)))
 sys.exit(1 if falhas else 0)
