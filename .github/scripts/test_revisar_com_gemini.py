@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -37,20 +39,21 @@ class FakeClient:
 def test_chamar_gemini_sucesso_com_parametros():
     client = FakeClient(["### 🔵 Antigravity\nOk\n<!-- VEREDITO:ANTIGRAVITY:APROVADO -->"])
     res = mod.chamar_gemini(
-        "gemini-helium",
+        "gemini-4-neon",
         "sys",
         "inp",
         client=client,
-        timeout_sec=75.0,
+        timeout_sec=180.0,
         max_tentativas=3,
-        thinking_level="medium",
+        thinking_level="high",
         sleep_fn=lambda _: None,
     )
     assert "APROVADO" in res
     assert len(client.calls) == 1
     call = client.calls[0]
-    assert call["timeout"] == 75.0
-    assert call["generation_config"] == {"thinking_level": "medium"}
+    assert call["model"] == "gemini-4-neon"
+    assert call["timeout"] == 180.0
+    assert call["generation_config"] == {"thinking_level": "high"}
     assert call["store"] is False
 
 
@@ -78,9 +81,11 @@ def test_chamar_gemini_retry_em_timeout_e_429():
     assert 10.0 <= sleeps[1] <= 13.0
 
 
-def test_chamar_gemini_nao_repete_erro_401():
+def test_chamar_gemini_nao_repete_urllib_http_error_401():
+    """HTTPError herda de OSError: deve falhar sem retry em 401/403."""
     sleeps = []
-    client = FakeClient([FakeHTTPError(401, "API key invalid")])
+    err = urllib.error.HTTPError("https://example.test", 401, "Unauthorized", {}, None)
+    client = FakeClient([err])
     try:
         mod.chamar_gemini(
             "gemini-helium",
@@ -90,9 +95,28 @@ def test_chamar_gemini_nao_repete_erro_401():
             max_tentativas=3,
             sleep_fn=sleeps.append,
         )
-        raise AssertionError("Deveria ter falhado sem retry em 401")
+        raise AssertionError("Deveria ter falhado sem retry em urllib HTTPError 401")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 401
+    assert len(client.calls) == 1
+    assert sleeps == []
+
+
+def test_chamar_gemini_nao_repete_400_com_numero_solto_na_mensagem():
+    sleeps = []
+    client = FakeClient([FakeHTTPError(400, "Campo excedeu limite de 500 caracteres")])
+    try:
+        mod.chamar_gemini(
+            "gemini-helium",
+            "sys",
+            "inp",
+            client=client,
+            max_tentativas=3,
+            sleep_fn=sleeps.append,
+        )
+        raise AssertionError("Deveria ter falhado sem retry em 400")
     except FakeHTTPError as exc:
-        assert exc.status_code == 401
+        assert exc.status_code == 400
     assert len(client.calls) == 1
     assert sleeps == []
 
@@ -116,11 +140,24 @@ def test_chamar_gemini_esgota_tentativas_em_resposta_vazia():
     assert len(sleeps) == 1
 
 
-def test_ler_testes_falha_fechado():
+def test_ler_testes_falha_fechado_e_rejeita_unicode():
     rc, msg = mod.ler_testes("", "")
     assert rc == 1 and "não terminaram" in msg
+    rc_uni, msg_uni = mod.ler_testes("²", "")
+    assert rc_uni == 1 and "não terminaram" in msg_uni
     rc2, msg2 = mod.ler_testes("0", "TODOS OK")
     assert rc2 == 0 and msg2 == "TODOS OK"
+
+
+def test_ler_float_env_rejeita_nan_inf():
+    os.environ["TEST_FLOAT_NAN"] = "nan"
+    os.environ["TEST_FLOAT_INF"] = "inf"
+    try:
+        assert mod._ler_float_env("TEST_FLOAT_NAN", 90.0, 10.0, 300.0) == 90.0
+        assert mod._ler_float_env("TEST_FLOAT_INF", 90.0, 10.0, 300.0) == 90.0
+    finally:
+        os.environ.pop("TEST_FLOAT_NAN", None)
+        os.environ.pop("TEST_FLOAT_INF", None)
 
 
 def test_normalizar_resposta_nunca_aprova_com_teste_falhando():
@@ -137,9 +174,11 @@ def main() -> int:
     tests = [
         test_chamar_gemini_sucesso_com_parametros,
         test_chamar_gemini_retry_em_timeout_e_429,
-        test_chamar_gemini_nao_repete_erro_401,
+        test_chamar_gemini_nao_repete_urllib_http_error_401,
+        test_chamar_gemini_nao_repete_400_com_numero_solto_na_mensagem,
         test_chamar_gemini_esgota_tentativas_em_resposta_vazia,
-        test_ler_testes_falha_fechado,
+        test_ler_testes_falha_fechado_e_rejeita_unicode,
+        test_ler_float_env_rejeita_nan_inf,
         test_normalizar_resposta_nunca_aprova_com_teste_falhando,
     ]
     for fn in tests:

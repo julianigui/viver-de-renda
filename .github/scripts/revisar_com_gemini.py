@@ -139,9 +139,10 @@ def precisa_rodar_gemini(
 
 def ler_testes(rc: str, saida: str) -> tuple[int, str]:
     """Resultado do job sem chaves. Sem resultado conta como falha: nunca aprova no escuro."""
-    if not rc.strip().isdigit():
+    rc_limpo = rc.strip()
+    if not (rc_limpo.isascii() and rc_limpo.isdigit()):
         return 1, "(Os testes não terminaram: veja o job testes-sem-chaves.)"
-    return int(rc), saida.strip() or "(sem saída)"
+    return int(rc_limpo), saida.strip() or "(sem saída)"
 
 
 def normalizar_resposta(texto: str, rodada: int, testes_ok: bool) -> tuple[str, str]:
@@ -206,20 +207,25 @@ def _ler_thinking_level() -> str:
     return raw if raw in VALID_THINKING_LEVELS else DEFAULT_THINKING_LEVEL
 
 
+_RETRYABLE_MSG_RE = re.compile(
+    r"(?:timed\s+out|timeout|unavailable|resource_exhausted|overloaded|resposta vazia|\b(?:408|429|500|502|503|504)\b)",
+    re.IGNORECASE,
+)
+
+
 def _erro_transitorio(exc: Exception) -> bool:
     """Identifica erros temporários (timeout, rede, 429/5xx, resposta vazia) que merecem retry."""
+    # Verifica status HTTP antes de OSError, pois urllib.error.HTTPError herda de OSError
+    for attr in ("status_code", "code"):
+        status = getattr(exc, attr, None)
+        if isinstance(status, int) and not isinstance(status, bool):
+            return status in RETRYABLE_STATUS_CODES
     if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
         return True
-    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    if isinstance(status, int):
-        return status in RETRYABLE_STATUS_CODES
     nome = type(exc).__name__.lower()
-    msg = str(exc).lower()
     if any(k in nome for k in ("timeout", "connect", "network", "unavailable", "ratelimit")):
         return True
-    if any(k in msg for k in ("timed out", "timeout", "429", "503", "502", "504", "500", "unavailable", "resource_exhausted", "overloaded", "resposta vazia")):
-        return True
-    return False
+    return bool(_RETRYABLE_MSG_RE.search(str(exc)))
 
 
 def chamar_gemini(
