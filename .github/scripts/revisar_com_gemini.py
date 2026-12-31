@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -131,26 +130,18 @@ def precisa_rodar_gemini(
     return False, f"Evento {event_name} ignorado.", rodada
 
 
-def rodar_testes_locais(test_cmd: str) -> tuple[int, str]:
-    if not test_cmd.strip():
-        return 0, "(Nenhum comando de teste automático definido para este repositório.)"
-    proc = subprocess.run(
-        ["bash", "-c", test_cmd],
-        text=True,
-        capture_output=True,
-        timeout=180,
-    )
-    saida = (proc.stdout + "\n" + proc.stderr).strip()
-    if len(saida) > 8000:
-        saida = saida[:3000] + "\n...[saída truncada]...\n" + saida[-4500:]
-    return proc.returncode, saida or "(sem saída)"
+def ler_testes(rc: str, saida: str) -> tuple[int, str]:
+    """Resultado do job sem chaves. Sem resultado conta como falha: nunca aprova no escuro."""
+    if not rc.strip().isdigit():
+        return 1, "(Os testes não terminaram: veja o job testes-sem-chaves.)"
+    return int(rc), saida.strip() or "(sem saída)"
 
 
 def normalizar_resposta(texto: str, rodada: int, testes_ok: bool) -> tuple[str, str]:
     texto = texto.strip()
     m = VERDICT_RE.search(texto)
     veredito = m.group(2).upper() if m else ("APROVADO" if testes_ok else "AJUSTES")
-    # Nunca aprova se os testes locais falharam!
+    # Nunca aprova se os testes falharam!
     if not testes_ok and veredito == "APROVADO":
         veredito = "AJUSTES"
         texto = VERDICT_RE.sub("", texto).strip()
@@ -200,7 +191,6 @@ def main() -> int:
     event_name = os.environ.get("EVENT_NAME", "")
     event_action = os.environ.get("EVENT_ACTION", "")
     comment_body = os.environ.get("COMMENT_BODY", "")
-    test_cmd = os.environ.get("TEST_CMD", "")
     model = os.environ.get("GEMINI_MODEL", "gemini-helium").strip() or "gemini-helium"
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
@@ -224,9 +214,9 @@ def main() -> int:
     if len(diff) > MAX_DIFF_CHARS:
         diff = diff[:MAX_DIFF_CHARS] + "\n... [diff truncado por tamanho] ..."
 
-    rc, saida_testes = rodar_testes_locais(test_cmd)
+    rc, saida_testes = ler_testes(os.environ.get("TESTES_RC", ""), os.environ.get("TESTES_SAIDA", ""))
     testes_ok = rc == 0
-    print(f"Testes locais exit_code={rc}")
+    print(f"Testes exit_code={rc}")
 
     protocolo_path = Path("REVISAO_CRUZADA.md")
     protocolo = protocolo_path.read_text(encoding="utf-8")[:4000] if protocolo_path.exists() else ""

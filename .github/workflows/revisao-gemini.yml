@@ -12,20 +12,16 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: write
-  checks: read
-  statuses: write
+permissions: {}
 
 concurrency:
   group: revisao-gemini-pr-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
   cancel-in-progress: false
 
 jobs:
-  gemini-revisao:
-    timeout-minutes: 10
+  # Roda o código do PR. Este job não recebe chaves e o token dele só lê.
+  testes-sem-chaves:
+    timeout-minutes: 8
     if: |
       (
         github.event_name == 'workflow_dispatch'
@@ -59,40 +55,43 @@ jobs:
         )
       )
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+      rc: ${{ steps.rodar.outputs.rc }}
+      saida: ${{ steps.rodar.outputs.saida }}
     steps:
-      - name: Verificar se GEMINI_API_KEY está configurado
+      - name: Conferir chave e origem do PR
         id: check
         env:
           HAS_GEMINI: ${{ secrets.GEMINI_API_KEY != '' }}
-        run: |
-          if [ "$HAS_GEMINI" = "true" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Secret GEMINI_API_KEY não configurado — adicione em Settings > Secrets > Actions para ativar a revisão automática do Gemini por evento."
-          fi
-
-      - name: Checkout da branch do PR
-        if: steps.check.outputs.enabled == 'true'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || '' }}
-          fetch-depth: 1
-
-      - name: Sincronizar código do PR e scripts confiáveis da main
-        if: steps.check.outputs.enabled == 'true'
-        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            gh pr checkout "$PR_NUM"
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_GEMINI" != "true" ]; then
+            echo "::warning::Secret GEMINI_API_KEY não configurado — adicione em Settings > Secrets > Actions para ativar a revisão automática do Gemini por evento."
+            exit 0
           fi
-          git fetch origin main --depth=1
-          git checkout origin/main -- .github/scripts/ REVISAO_CRUZADA.md || true
+          PR=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUM")
+          # Vale para todos os eventos: código de fork nunca é baixado nem executado aqui
+          if [ "$(printf '%s' "$PR" | jq -r '.head.repo.full_name // ""')" != "$GITHUB_REPOSITORY" ]; then
+            echo "::warning::PR de fork ou de origem desconhecida: revisão automática não executada."
+            exit 0
+          fi
+          echo "sha=$(printf '%s' "$PR" | jq -r '.head.sha')" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
 
-      - name: Configurar Python e Node
+      - name: Checkout do commit do PR
         if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.check.outputs.sha }}
+          persist-credentials: false
+
+      - if: steps.check.outputs.enabled == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -102,13 +101,59 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Instalar SDK oficial google-genai
+      - name: Rodar os testes do PR
+        id: rodar
         if: steps.check.outputs.enabled == 'true'
+        env:
+          TEST_CMD: 'python3 -m py_compile .github/scripts/*.py && for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js'
+        run: |
+          rc=0
+          env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
+            timeout -k 10 180 bash -c "$TEST_CMD" > "$RUNNER_TEMP/saida.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/saida.txt"
+          echo "Testes: exit_code=$rc"
+          FIM="fim-$(openssl rand -hex 16)"
+          {
+            echo "rc=$rc"
+            echo "saida<<$FIM"
+            if [ "$(wc -c < "$RUNNER_TEMP/saida.txt")" -gt 8000 ]; then
+              head -c 3000 "$RUNNER_TEMP/saida.txt" | iconv -c -f UTF-8 -t UTF-8 || true
+              printf '\n...[saída truncada]...\n'
+              tail -c 4500 "$RUNNER_TEMP/saida.txt" | iconv -c -f UTF-8 -t UTF-8 || true
+            else
+              cat "$RUNNER_TEMP/saida.txt"
+            fi
+            printf '\n%s\n' "$FIM"
+          } >> "$GITHUB_OUTPUT"
+
+  # Tem as chaves, por isso só executa scripts da main; o PR chega como texto, pela API.
+  gemini-revisao:
+    needs: testes-sem-chaves
+    if: ${{ !cancelled() && needs.testes-sem-chaves.outputs.enabled == 'true' }}
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: read
+      statuses: write
+    steps:
+      - name: Checkout da main (nunca do PR)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar SDK oficial google-genai
         run: pip install --quiet --upgrade "google-genai>=3.8.0"
 
       - name: Executar revisão cruzada com Gemini
         id: gemini
-        if: steps.check.outputs.enabled == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -118,16 +163,15 @@ jobs:
           EVENT_ACTION: ${{ github.event.action }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
           COMMENT_BODY: ${{ github.event.comment.body || '' }}
-          TEST_CMD: 'python3 -m py_compile .github/scripts/*.py && for f in js/*.js; do node --check "$f"; done && node tests/cards.test.js'
+          TESTES_RC: ${{ needs.testes-sem-chaves.outputs.rc }}
+          TESTES_SAIDA: ${{ needs.testes-sem-chaves.outputs.saida }}
         run: python3 .github/scripts/revisar_com_gemini.py
 
       - name: Atualizar Painel Visual, Labels e Status imediatamente
-        if: steps.check.outputs.enabled == 'true' && steps.gemini.outputs.veredito != ''
+        if: steps.gemini.outputs.veredito != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          EVENT_NAME: issue_comment
-          EVENT_ACTION: created
           PR_NUMBER: ${{ steps.gemini.outputs.pr_number }}
           CLAUDE_CONFIGURADO: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
           GEMINI_CONFIGURADO: ${{ secrets.GEMINI_API_KEY != '' }}
