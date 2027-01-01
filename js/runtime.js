@@ -43,6 +43,7 @@
       redesenhar();
     },
     carregar(dados) { Object.assign(base, dados); ready = true; erro = null; Object.keys(cache).forEach((k) => delete cache[k]); redesenhar(); },
+    limpar() { Object.keys(base).forEach((k) => delete base[k]); Object.keys(cache).forEach((k) => delete cache[k]); ready = false; erro = null; },
     falhar(msg) { erro = msg; Object.keys(cache).forEach((k) => delete cache[k]); redesenhar(); },
     redesenhar
   };
@@ -51,7 +52,13 @@
 // ---------- leitura do banco, no mesmo formato de linhas que o painel usa ----------
 window.VDR = (function () {
   const cfg = window.VDR_CONFIG;
-  const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, detectSessionInUrl: true } });
+  // Remove qualquer sessão antiga salva no localStorage: a entrada agora é só por digital (passkey) em memória
+  try {
+    Object.keys(localStorage).forEach((k) => { if (/^sb-.*-auth-token/i.test(k)) localStorage.removeItem(k); });
+  } catch (e) { /* sem armazenamento */ }
+  const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+  });
   const ym = (d) => String(d).slice(0, 7);
   const br = (d) => { if (!d) return ''; const [y, m, dd] = String(d).slice(0, 10).split('-'); return dd + '/' + m + '/' + y; };
   const n = (x) => (x === null || x === undefined ? null : Number(x));

@@ -20,9 +20,9 @@ Só pare para perguntar se a decisão não puder ser desfeita (apagar dados, mex
   - `js/graficos.js` — aba Gráficos (cálculo `graficos` e desenho com Chart.js).
 - `js/ativos.js`: aba Ativos & IA (metas reais reconfiguráveis IPCA+8% / CPI+2% e recomendações reais via Edge Function `inv-ia-recomendar` ligada ao Gemini). Rentabilidade consolidada = ganho ÷ base mês a mês (igual ao quadro 7); inflação e meta só dos meses em que o ativo tem extrato.
 - Custo de vida médio: sempre `window.vrCusto` (despesas.js); antes de o cartão estar completo usa a fatura paga.
-  - `js/inicio.js` — login (Supabase Auth por senha), filtros e abas.
+  - `js/inicio.js` — login exclusivo por digital (passkey / WebAuthn via Edge Function `inv-webauthn`, sessão em memória por aba sem `localStorage`), modal de pareamento de aparelhos, filtros e abas.
 - Banco: Supabase, projeto `kszksajtuyvdvncdhevm` (use o conector Supabase / `execute_sql`; o shell não alcança supabase.co).
-  - Tabelas `inv_*` (ver `db/schema.sql`). Leitura só para e-mails em `inv_acesso`; escrita só pelo servidor (conector).
+  - Tabelas `inv_*` (ver `db/schema.sql` e `db/passkeys.sql`). Leitura só para e-mails em `inv_acesso` com sessão emitida por passkey (`inv_passkey_sessoes`); escrita só pelo servidor (conector).
   - `inv_fluxo` (conta corrente, dedupe por `ext_id`), `inv_cartao` (compras por fatura), `inv_posicoes`, `inv_lancamentos`, `inv_dividendos`, `inv_indices`, `inv_regras` (classificação), `inv_config`.
   - **Hora:** `inv_fluxo.hora` é UTC de verdade; `inv_cartao.hora` já é horário de Brasília, só rotulado como UTC (o Itaú manda assim). Não descontar 3h no cartão: use as linhas de `vrDespRows`, que já corrigem. O gatilho `inv_cartao_data_local` calcula `data`.
   - Views `inv_v_lancamentos` e `inv_v_resumo` (mesma lógica da aba Resumo da planilha).

@@ -23,6 +23,13 @@ select.dash-select { font: inherit; font-size: 13px; padding: 6px 10px; border-r
 .lg-btn { width: 100%; padding: 8px 12px !important; font-size: 14px !important; margin-top: 4px; }
 .lg-links { display: flex; justify-content: space-between; margin-top: 12px; }
 .lg-link { font: inherit; font-size: 12px; background: none; border: none; color: var(--color-fg-muted); text-decoration: underline; cursor: pointer; padding: 0; }
+.lg-modal-bg { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.lg-modal-box { width: 100%; max-width: 420px; background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 12px; padding: 20px; }
+.lg-modal-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.lg-modal-cab h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.lg-codigo-box { margin: 12px 0; padding: 12px; border-radius: 10px; background: var(--color-bg); border: 1px solid var(--color-border-line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px; font-weight: 700; letter-spacing: .06em; text-align: center; }
+.lg-ap-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--color-border-line); font-size: 13px; }
+.lg-ap-item:first-child { border-top: 0; }
 .mk-user { margin-left: auto; align-self: center; font-size: 12px; color: var(--color-fg-muted); }
 
 /* Painel (mesmo visual do painel anterior) */

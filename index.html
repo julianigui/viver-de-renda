@@ -6,36 +6,32 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Viver de renda — painel</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f2937'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' font-family='system-ui,sans-serif' font-size='30' font-weight='700' fill='%23ffffff'%3EVR%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/painel.css?v=20261231a">
+<link rel="stylesheet" href="css/painel.css?v=20270101a">
 </head>
 <body>
 
-<!-- Login -->
-<div id="tela-login" class="lg" hidden>
+<!-- Login exclusivo por digital (passkey / WebAuthn, exigido a cada aba) -->
+<div id="tela-login" class="lg">
   <div class="lg-box">
     <h1 class="lg-t">Viver de renda</h1>
-    <p class="lg-s" id="lg-msg">Entre com seu e-mail e senha.</p>
-    <form id="lg-form" autocomplete="on">
-      <label>E-mail <input type="email" id="lg-email" autocomplete="username" required></label>
-      <label id="lg-senha-l">Senha <input type="password" id="lg-senha" autocomplete="current-password" minlength="8" required></label>
-      <button type="submit" class="mk-pill on lg-btn" id="lg-ok">Entrar</button>
-    </form>
-    <div class="lg-links">
-      <button type="button" class="lg-link" id="lg-criar">Primeiro acesso: criar senha</button>
-      <button type="button" class="lg-link" id="lg-esqueci">Esqueci a senha</button>
+    <div id="lg-carregando"><p class="lg-s">Verificando…</p></div>
+    <div id="lg-entrar" hidden>
+      <p class="lg-s">Use a sua digital (MacBook ou Android) para abrir esta aba.</p>
+      <button type="button" class="mk-pill on lg-btn" id="lg-btn-entrar">🔒 Entrar com a digital</button>
+      <div class="lg-links" style="justify-content:center">
+        <button type="button" class="lg-link" id="lg-btn-novo">Cadastrar este aparelho com código</button>
+      </div>
     </div>
-  </div>
-</div>
-
-<!-- Nova senha (link de recuperação) -->
-<div id="tela-nova" class="lg" hidden>
-  <div class="lg-box">
-    <h1 class="lg-t">Nova senha</h1>
-    <form id="nv-form">
-      <label>Nova senha <input type="password" id="nv-senha" autocomplete="new-password" minlength="8" required></label>
-      <button type="submit" class="mk-pill on lg-btn">Salvar</button>
-    </form>
-    <p class="lg-s" id="nv-msg"></p>
+    <div id="lg-cadastrar" hidden>
+      <p class="lg-s" id="lg-cad-desc">Digite o código de cadastro e toque na sua digital para autorizar este aparelho.</p>
+      <label>Código de cadastro <input type="text" id="lg-codigo" placeholder="xxxx-xxxx-xxxx" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Nome deste aparelho <input type="text" id="lg-nome" placeholder="ex.: MacBook, Android" maxlength="50" autocomplete="off"></label>
+      <button type="button" class="mk-pill on lg-btn" id="lg-btn-cadastrar">👆 Cadastrar a minha digital</button>
+      <div class="lg-links" style="justify-content:center">
+        <button type="button" class="lg-link" id="lg-btn-voltar" hidden>Voltar para entrar com a digital</button>
+      </div>
+    </div>
+    <p class="lg-s" id="lg-msg" role="status" style="margin:12px 0 0;min-height:1.3em"></p>
   </div>
 </div>
 
@@ -47,7 +43,7 @@
     <button type="button" class="mk-tab" data-tela="desp">Despesas</button>
     <button type="button" class="mk-tab" data-tela="graf">Gráficos</button>
     <button type="button" class="mk-tab" data-tela="ativos">Ativos &amp; IA</button>
-    <span class="mk-user"><span id="mk-email"></span> · <button type="button" class="lg-link" id="sair">Sair</button></span>
+    <span class="mk-user"><span id="mk-email"></span> · <button type="button" class="lg-link" id="btn-aparelhos">📱 Aparelhos</button> · <button type="button" class="lg-link" id="sair">🔒 Sair</button></span>
   </div>
   <div class="mk-top" id="filtros">
     <button type="button" class="mk-pill on" data-periodo="mes">Mês</button>
@@ -444,16 +440,17 @@
   <div class="mk-foot" id="atualizado"></div>
 </div>
 </div>
+<div id="modal-aparelhos" class="lg-modal-bg" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
-<script src="js/config.js?v=20261231a"></script>
-<script src="js/runtime.js?v=20261231a"></script>
+<script src="js/config.js?v=20270101a"></script>
+<script src="js/runtime.js?v=20270101a"></script>
 <script src="js/calculos.js?v=20261231a"></script>
 <script src="js/desenhos.js?v=20261231a"></script>
 <script src="js/despesas.js?v=20261231a"></script>
 <script src="js/graficos.js?v=20261231a"></script>
 <script src="js/ativos.js?v=20261231a"></script>
-<script src="js/inicio.js?v=20261231a"></script>
+<script src="js/inicio.js?v=20270101a"></script>
 </body>
 </html>
