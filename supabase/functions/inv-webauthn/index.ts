@@ -80,8 +80,13 @@ function getBearer(req: Request): string {
 function getClientIp(req: Request): string {
   const cf = req.headers.get("cf-connecting-ip");
   if (cf) return cf.trim();
+  const realIp = req.headers.get("x-real-ip");
+  if (realIp) return realIp.trim();
   const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
+  if (xff) {
+    const partes = xff.split(",").map((s) => s.trim()).filter(Boolean);
+    if (partes.length) return partes[partes.length - 1];
+  }
   return "desconhecido";
 }
 
@@ -120,7 +125,7 @@ Deno.serve(async (req: Request) => {
   const action = String(corpo.action || "");
   const ipHash = (await sha256Hex(getClientIp(req))).slice(0, 24);
 
-  async function checarLimite(escopo: string): Promise<boolean> {
+  async function checarLimite(escopo: string, checarGlobal = true): Promise<boolean> {
     const limiteIso = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
     await admin.from("inv_passkey_tentativas").delete().lt("criado_em", limiteIso);
     const { count: cIp } = await admin
@@ -129,6 +134,7 @@ Deno.serve(async (req: Request) => {
       .eq("chave", `${escopo}:${ipHash}`)
       .gte("criado_em", limiteIso);
     if ((cIp || 0) >= RATE_MAX_IP) return false;
+    if (!checarGlobal) return true;
     const { count: cGlob } = await admin
       .from("inv_passkey_tentativas")
       .select("id", { count: "exact", head: true })
@@ -137,11 +143,10 @@ Deno.serve(async (req: Request) => {
     return (cGlob || 0) < RATE_MAX_GLOBAL;
   }
 
-  async function registrarFalha(escopo: string): Promise<void> {
-    await admin.from("inv_passkey_tentativas").insert([
-      { chave: `${escopo}:${ipHash}` },
-      { chave: `${escopo}:global` },
-    ]);
+  async function registrarFalha(escopo: string, incluirGlobal = true): Promise<void> {
+    const linhas = [{ chave: `${escopo}:${ipHash}` }];
+    if (incluirGlobal) linhas.push({ chave: `${escopo}:global` });
+    await admin.from("inv_passkey_tentativas").insert(linhas);
   }
 
   async function usuarioAutenticado(): Promise<{ id: string; email: string; sessionId: string } | null> {
@@ -282,7 +287,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "login_verificar") {
-      if (!(await checarLimite("login"))) {
+      if (!(await checarLimite("login", false))) {
         return jsonResp(req, { error: "Muitas tentativas. Aguarde alguns minutos e tente de novo." }, 429);
       }
       const desafioId = String(corpo.desafio || "");
@@ -300,7 +305,7 @@ Deno.serve(async (req: Request) => {
         .select("challenge")
         .maybeSingle();
       if (!des) {
-        await registrarFalha("login");
+        await registrarFalha("login", false);
         return jsonResp(req, { error: "O pedido expirou. Tente de novo." }, 400);
       }
 
@@ -310,7 +315,7 @@ Deno.serve(async (req: Request) => {
         .eq("cred_id", credencial.id)
         .maybeSingle();
       if (!row) {
-        await registrarFalha("login");
+        await registrarFalha("login", false);
         return jsonResp(req, { error: "Essa digital não está cadastrada." }, 403);
       }
 
@@ -328,7 +333,7 @@ Deno.serve(async (req: Request) => {
         },
       });
       if (!verification.verified) {
-        await registrarFalha("login");
+        await registrarFalha("login", false);
         return jsonResp(req, { error: "A digital não foi aceita." }, 403);
       }
       const { error: updErr } = await admin
@@ -463,7 +468,10 @@ Deno.serve(async (req: Request) => {
         },
         { onConflict: "cred_id" },
       );
-      if (insErr) return jsonResp(req, { error: "Erro salvando digital: " + insErr.message }, 500);
+      if (insErr) {
+        console.error("Erro salvando passkey:", insErr);
+        return jsonResp(req, { error: "Erro ao salvar digital." }, 500);
+      }
       const sessao = await emitirSessao(alvoPre.user_id, alvoPre.email);
       return jsonResp(req, { ok: true, ...sessao });
     }
