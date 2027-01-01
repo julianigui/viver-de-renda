@@ -283,6 +283,11 @@
       }).catch(() => {});
     }
   });
+  // Aba restaurada do cache do navegador (Voltar/Avançar): a sessão já foi revogada no pagehide,
+  // então limpa os dados da tela e exige a digital de novo.
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) bloquear('Use a sua digital para continuar.', false);
+  });
 
   // ---------- carga ----------
   async function carregarDados(email) {
