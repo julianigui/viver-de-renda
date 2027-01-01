@@ -100,6 +100,9 @@
     if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
     const r = await fetch(FN_URL, { method: 'POST', headers, body: JSON.stringify(payload), keepalive: !!keepalive });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && accessToken) {
+      bloquear('Sessão expirada. Use a sua digital para entrar novamente.', false);
+    }
     if (!r.ok) throw new Error(d.error || 'Erro ' + r.status);
     return d;
   }
@@ -143,7 +146,7 @@
     await carregarDados(resp.email || '');
   }
 
-  async function entrarDigital() {
+  async function entrarDigital(automatico) {
     msg('');
     if (!window.PublicKeyCredential) { msg('Este navegador não suporta digital (passkey).', true); return; }
     const btn = $('lg-btn-entrar');
@@ -166,6 +169,7 @@
       });
       await abrirSessao(resp);
     } catch (e) {
+      if (automatico === true && e.name === 'NotAllowedError') return;
       msg(e.name === 'NotAllowedError' ? 'Cancelado. Toque em Entrar com a digital para tentar de novo.' : e.message, true);
     } finally { btn.disabled = false; }
   }
@@ -258,7 +262,7 @@
     await atualizarLista();
   }
 
-  $('lg-btn-entrar').addEventListener('click', entrarDigital);
+  $('lg-btn-entrar').addEventListener('click', () => entrarDigital(false));
   $('lg-btn-cadastrar').addEventListener('click', cadastrarDigital);
   $('lg-btn-novo').addEventListener('click', () => { msg(''); mostrarModo('cadastrar'); });
   $('lg-btn-voltar').addEventListener('click', () => { msg(''); mostrarModo('entrar'); });
@@ -315,7 +319,7 @@
       const e = await chamarWebAuthn({ action: 'estado' });
       temCadastrada = !!e.cadastrada;
       mostrarModo(temCadastrada ? 'entrar' : 'cadastrar');
-      if (temCadastrada) entrarDigital();
+      if (temCadastrada) entrarDigital(true);
     } catch (err) {
       $('lg-carregando').hidden = true;
       msg('Não consegui conectar ao servidor de autenticação: ' + err.message, true);

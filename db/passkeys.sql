@@ -45,12 +45,45 @@ CREATE TABLE IF NOT EXISTS public.inv_passkey_sessoes (
 );
 CREATE INDEX IF NOT EXISTS idx_inv_passkey_sessoes_expira ON public.inv_passkey_sessoes (expira_em);
 
+CREATE TABLE IF NOT EXISTS public.inv_passkey_tentativas (
+  id bigserial PRIMARY KEY,
+  chave text NOT NULL,
+  criado_em timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_inv_passkey_tentativas_chave_criado
+  ON public.inv_passkey_tentativas (chave, criado_em);
+
 ALTER TABLE public.inv_passkeys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.inv_passkey_desafios ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.inv_passkey_codigos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.inv_passkey_sessoes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.inv_passkey_tentativas ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON public.inv_passkeys, public.inv_passkey_desafios, public.inv_passkey_codigos, public.inv_passkey_sessoes FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.inv_passkeys, public.inv_passkey_desafios, public.inv_passkey_codigos, public.inv_passkey_sessoes, public.inv_passkey_tentativas FROM PUBLIC, anon, authenticated;
+
+-- Remoção atômica de passkey: impede corrida que apagaria o último aparelho autorizado.
+CREATE OR REPLACE FUNCTION public.inv_remover_passkey(p_id bigint, p_user_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_total integer;
+  v_removidos integer;
+BEGIN
+  PERFORM id FROM public.inv_passkeys WHERE user_id = p_user_id FOR UPDATE;
+  SELECT count(*) INTO v_total FROM public.inv_passkeys WHERE user_id = p_user_id;
+  IF v_total <= 1 THEN
+    RETURN false;
+  END IF;
+  DELETE FROM public.inv_passkeys WHERE id = p_id AND user_id = p_user_id;
+  GET DIAGNOSTICS v_removidos = ROW_COUNT;
+  RETURN v_removidos > 0;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.inv_remover_passkey(bigint, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.inv_remover_passkey(bigint, uuid) TO service_role;
 
 -- Quando houver ao menos 1 passkey cadastrada, inv_autorizado() exige que a sessão JWT
 -- tenha sido emitida pela Edge Function inv-webauthn (presente e válida em inv_passkey_sessoes).

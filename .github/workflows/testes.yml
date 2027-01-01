@@ -16,6 +16,8 @@ jobs:
         run: for f in js/*.js; do node --check "$f"; done
       - name: Testes de cálculo
         run: node tests/cards.test.js
+      - name: Testes de segurança de passkey
+        run: node tests/passkey.test.js
       - name: Testes do painel de revisão cruzada
         run: python3 -I .github/scripts/test_atualizar_painel.py
 
