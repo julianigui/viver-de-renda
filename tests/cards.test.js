@@ -6,11 +6,20 @@ const dir = isNode ? require('path').join(__dirname, '..', 'js') + '/' : 'js/';
 const log = isNode ? console.log : print;
 
 const win = {};
+const RealDate = Date;
+const FIXO_MS = RealDate.parse('2026-12-20T15:00:00Z');
+class FakeDate extends RealDate {
+  constructor(...args) {
+    if (args.length === 0) super(FIXO_MS);
+    else super(...args);
+  }
+  static now() { return FIXO_MS; }
+}
 const store = {};
 const ls = { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
 const doc = { querySelectorAll: () => [], getElementById: () => null, addEventListener: () => {}, createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {} }), body: {} };
 const carregar = (f) => new Function('window', 'document', 'localStorage', 'console', 'self', 'globalThis', 'with (window) {' + lerArq(dir + f) + '\n}')(win, doc, ls, { log() {}, error() {}, warn() {} }, win, win);
-win.window = win; win.document = doc;
+win.window = win; win.document = doc; win.Date = FakeDate;
 win.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: {} }), onAuthStateChange: () => {} }, from: () => ({}) }) };
 ['config.js', 'runtime.js', 'calculos.js', 'despesas.js', 'graficos.js', 'ativos.js'].forEach((f) => { try { carregar(f); } catch (e) { log('ERRO ao carregar ' + f + ': ' + e); throw e; } });
 

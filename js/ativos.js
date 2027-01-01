@@ -1571,6 +1571,19 @@
   };
 
   dash.draw('atTela', () => {
+    const d = dash.data('ativos_ia');
+    const av = $('at-aviso');
+    if (d.status !== 'ok') {
+      Object.keys(detCharts).forEach((k) => { if (detCharts[k]) { detCharts[k].destroy(); delete detCharts[k]; } });
+      if (charts.rent) { charts.rent.destroy(); delete charts.rent; }
+      if (charts.div) { charts.div.destroy(); delete charts.div; }
+      ['at-rule-badge', 'at-rule-kpis', 'at-tbody', 'at-hist-sub', 'at-div-sub', 'at-div-badge', 'at-div-denom', 'at-ai-status', 'at-ai-out']
+        .forEach((id) => { const e = $(id); if (e) e.replaceChildren(); });
+      const erro = d.status === 'loading' ? 'Carregando…' : 'Erro: ' + d.error;
+      if (av) { av.textContent = erro; av.hidden = false; }
+      const co = $('at-corpo'); if (co) co.hidden = true;
+      return;
+    }
     if (raiz.hidden) return;
     const cfg = getConf();
     const carts = window.vrCarts();
@@ -1580,11 +1593,7 @@
     raiz.querySelectorAll('[data-amoeda]').forEach((b) => { const on = b.dataset.amoeda === cfg.moeda; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     raiz.querySelectorAll('[data-atsec]').forEach((s) => { s.hidden = cfg.sec !== 'tudo' && s.dataset.atsec !== cfg.sec; });
 
-    const d = dash.data('ativos_ia');
-    const av = $('at-aviso');
-    const erro = d.status === 'loading' ? 'Carregando…' : d.status === 'error' ? 'Erro: ' + d.error : '';
-    av.textContent = erro; av.hidden = !erro; $('at-corpo').hidden = !!erro;
-    if (erro) return;
+    av.textContent = ''; av.hidden = true; $('at-corpo').hidden = false;
 
     const css = getComputedStyle(document.documentElement);
     const v = (n) => css.getPropertyValue(n).trim();
