@@ -43,7 +43,7 @@
   const FN_KEY = window.VDR_CONFIG.supabaseKey;
   let accessToken = '';   // guardado APENAS em RAM desta aba
   let temCadastrada = false;
-  let carregado = false, carregando = false;
+  let carregado = false, carregando = false, geracao = 0;
   let timerOcioso = null, ocultouEm = 0;
   const INATIVIDADE_MS = 15 * 60 * 1000;
   const OCULTA_MS = 5 * 60 * 1000;
@@ -113,6 +113,7 @@
     timerOcioso = setTimeout(() => bloquear('Bloqueado por inatividade. Use a sua digital para continuar.', true), INATIVIDADE_MS);
   }
   async function bloquear(aviso, revogarServidor) {
+    geracao++;
     if (timerOcioso) { clearTimeout(timerOcioso); timerOcioso = null; }
     const tk = accessToken;
     accessToken = '';
@@ -120,6 +121,8 @@
     carregando = false;
     const modal = $('modal-aparelhos');
     if (modal) { modal.hidden = true; modal.replaceChildren(); }
+    if ($('mk-email')) $('mk-email').textContent = '';
+    if ($('atualizado')) $('atualizado').textContent = '';
     dash.limpar();
     mostrar('login');
     mostrarModo(temCadastrada ? 'entrar' : 'cadastrar');
@@ -296,9 +299,11 @@
   // ---------- carga ----------
   async function carregarDados(email) {
     if (carregado || carregando) return;
+    const g = geracao;
     carregando = true;
     try {
       const dados = await window.VDR.carregarTudo();
+      if (g !== geracao || !accessToken) return;
       if (!dados.lancamentos.length) {
         dash.falhar('sem acesso');
         $('atualizado').textContent = 'Este e-mail ainda não tem acesso aos dados (' + email + ').';
@@ -308,8 +313,11 @@
       dash.carregar(dados);
       if (dados._ultimo) $('atualizado').textContent = 'Última atualização dos dados da conta: ' + new Date(dados._ultimo).toLocaleString('pt-BR');
     } catch (err) {
+      if (g !== geracao || !accessToken) return;
       console.error(err); dash.falhar(String(err)); $('atualizado').textContent = 'Não consegui ler o banco: ' + err.message;
-    } finally { carregando = false; }
+    } finally {
+      if (g === geracao) carregando = false;
+    }
   }
 
   // Toda abertura de aba ou F5 exige a digital imediatamente

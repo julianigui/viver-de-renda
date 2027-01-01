@@ -43,7 +43,7 @@
       redesenhar();
     },
     carregar(dados) { Object.assign(base, dados); ready = true; erro = null; Object.keys(cache).forEach((k) => delete cache[k]); redesenhar(); },
-    limpar() { Object.keys(base).forEach((k) => delete base[k]); Object.keys(cache).forEach((k) => delete cache[k]); ready = false; erro = null; },
+    limpar() { Object.keys(base).forEach((k) => delete base[k]); Object.keys(cache).forEach((k) => delete cache[k]); ready = false; erro = null; redesenhar(); },
     falhar(msg) { erro = msg; Object.keys(cache).forEach((k) => delete cache[k]); redesenhar(); },
     redesenhar
   };

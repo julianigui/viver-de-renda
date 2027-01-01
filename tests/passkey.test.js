@@ -22,15 +22,19 @@ confere('index.html: contém botões de digital e pareamento de aparelhos',
   html.includes('id="lg-btn-entrar"') && html.includes('id="lg-btn-cadastrar"') && html.includes('id="btn-aparelhos"'));
 confere('runtime.js: desativa persistSession/autoRefreshToken e limpa tokens antigos do localStorage',
   runtime.includes('persistSession: false') && runtime.includes('autoRefreshToken: false') && runtime.includes('sb-.*-auth-token'));
-confere('runtime.js: expõe dash.limpar() para apagar dados da memória ao bloquear',
-  runtime.includes('limpar()'));
-confere('inicio.js: usa Edge Function inv-webauthn, bloqueia ao sair/ocultar/fechar/bfcache e em 401',
+confere('runtime.js: expõe dash.limpar() apagando memória e redesenhando a tela',
+  /limpar\(\)\s*\{[^}]*redesenhar\(\)/.test(runtime));
+confere('inicio.js: usa Edge Function inv-webauthn, bloqueia ao sair/ocultar/fechar/bfcache, evita corrida e limpa cabeçalho',
   inicio.includes('/functions/v1/inv-webauthn') &&
   inicio.includes('visibilitychange') &&
   inicio.includes('pagehide') &&
   inicio.includes('pageshow') &&
   inicio.includes('e.persisted') &&
   inicio.includes('r.status === 401') &&
+  inicio.includes('geracao++') &&
+  inicio.includes('g !== geracao') &&
+  inicio.includes("$('mk-email').textContent = ''") &&
+  inicio.includes("$('atualizado').textContent = ''") &&
   inicio.includes('dash.limpar()'));
 confere('db/passkeys.sql: habilita RLS, revoga acesso público e cria remoção atômica + rate limit',
   sql.includes('ENABLE ROW LEVEL SECURITY') &&
@@ -46,6 +50,8 @@ confere('inv-webauthn/index.ts: usa apenas Deno.env, exige passkey/rate-limit/re
   edgeFn.includes('sha256Hex') &&
   edgeFn.includes('admin.auth.admin.signOut') &&
   edgeFn.includes('newCounter') &&
+  edgeFn.includes('checarLimite("login", false)') &&
+  edgeFn.includes('if (!user && !(await checarLimite("codigo")))') &&
   !/@gmail\.com/i.test(edgeFn) &&
   !/sb_secret_|eyJhbGci/i.test(edgeFn));
 

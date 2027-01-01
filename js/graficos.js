@@ -499,6 +499,17 @@
   };
 
   dash.draw('grTela', () => {
+    const d = dash.data('graficos');
+    const av = $('gr-aviso');
+    if (d.status !== 'ok') {
+      Object.keys(graf).forEach((k) => { if (graf[k]) { graf[k].destroy(); delete graf[k]; } });
+      ['gr-cards', 'gr-k0a', 'gr-l0a', 'gr-n0a', 'gr-b0b', 'gr-p0b', 'gr-c0b', 'gr-l1', 'gr-s2', 'gr-l2', 'gr-s4', 'gr-l5', 'gr-n5', 'gr-l6', 'gr-foco', 'gr-s7', 'gr-l7', 'gr-s8', 'gr-l8']
+        .forEach((id) => { const e = $(id); if (e) e.replaceChildren(); });
+      const erro = d.status === 'loading' ? 'Carregando…' : 'Erro: ' + d.error;
+      if (av) { av.textContent = erro; av.hidden = false; }
+      const co = $('gr-corpo'); if (co) co.hidden = true;
+      return;
+    }
     if (raiz.hidden) return; // só desenha com a aba aberta (gráfico escondido fica com tamanho zero)
     const p = dash.params(); const carts = window.vrCarts(); const sec = ['patrimonio', 'renda', 'despesas'].includes(p.gsec) ? p.gsec : 'tudo';
     const gbase = p.gbase === 'caixa' ? 'caixa' : 'comp';
@@ -507,8 +518,7 @@
     raiz.querySelectorAll('[data-gsec]').forEach((b) => { const on = b.dataset.gsec === sec; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     raiz.querySelectorAll('[data-gbase]').forEach((b) => { const on = b.dataset.gbase === gbase; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     raiz.querySelectorAll('[data-s]').forEach((s) => { const ds = s.dataset.s.split(','); s.hidden = sec !== 'tudo' && !ds.includes(sec); });
-    const d = dash.data('graficos'); const av = $('gr-aviso');
-    const erro = !window.Chart ? 'Não consegui carregar a biblioteca de gráficos. Recarregue a página.' : d.status === 'loading' ? 'Carregando…' : d.status === 'error' ? 'Erro: ' + d.error : '';
+    const erro = !window.Chart ? 'Não consegui carregar a biblioteca de gráficos. Recarregue a página.' : '';
     av.textContent = erro; av.hidden = !erro; $('gr-corpo').hidden = !!erro; if (erro) return;
     const css = getComputedStyle(document.documentElement); const v = (n) => css.getPropertyValue(n).trim();
     C = cores(); TX = v('--color-fg'); MU = v('--color-fg-muted'); BG = v('--color-bg'); FT = v('--font-anthropic-sans') || 'sans-serif';

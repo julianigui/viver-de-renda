@@ -351,10 +351,10 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "cadastro_opcoes") {
-      if (!(await checarLimite("codigo"))) {
+      const user = await usuarioAutenticado();
+      if (!user && !(await checarLimite("codigo"))) {
         return jsonResp(req, { error: "Muitas tentativas de código. Aguarde alguns minutos." }, 429);
       }
-      const user = await usuarioAutenticado();
       const alvo = user
         ? { user_id: user.id, email: user.email }
         : await validarCodigo(corpo.codigo, false);
@@ -398,7 +398,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "cadastro_verificar") {
-      if (!(await checarLimite("codigo"))) {
+      const user = await usuarioAutenticado();
+      if (!user && !(await checarLimite("codigo"))) {
         return jsonResp(req, { error: "Muitas tentativas de código. Aguarde alguns minutos." }, 429);
       }
       const desafioId = String(corpo.desafio || "");
@@ -407,7 +408,6 @@ Deno.serve(async (req: Request) => {
       if (!desafioId || !credencial) {
         return jsonResp(req, { error: "Dados de cadastro incompletos." }, 400);
       }
-      const user = await usuarioAutenticado();
       const alvoPre = user
         ? { user_id: user.id, email: user.email }
         : await validarCodigo(corpo.codigo, false);
